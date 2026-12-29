@@ -74,6 +74,7 @@ enum ID {
     TsGetTailscale = 34,
     DirIpv6Toggle = 35,
     DirCopyCodeBtn = 36,
+    DirPasswordField = 37,
     StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
     PeersTitle, EmptyLabel, FirstPeer
 };
@@ -109,13 +110,14 @@ struct ThemeState {
     int shadowDpi = 0;
     bool shadowDark = false;
     HBRUSH surfaceBrush = nullptr;
+    HBRUSH fieldBrush = nullptr;
     bool highContrast = false;
     bool darkMode = false;
     int textScale = 100;
     int dpi = 96;
     COLORREF bg = 0, card = 0, line = 0, dividerLine = 0, ink = 0, muted = 0, accent = 0, accentHover = 0,
              accentText = 0, tint = 0, good = 0, goodPill = 0, goodText = 0, rowHover = 0,
-             btnHover = 0, segTrack = 0, segSelected = 0, warnOrange = 0;
+             btnHover = 0, segTrack = 0, segSelected = 0, warnOrange = 0, fieldBg = 0;
 };
 
 struct DialogState {

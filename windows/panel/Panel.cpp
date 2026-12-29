@@ -106,7 +106,7 @@ void openTroubleshootingDocs() {
 
 static int hitControl(POINT pt) {
     for (int id = QR; id < int(controls.size()); ++id) {
-        if (id == QR || id == DirQrBtn || (id >= StatusLabel && id < FirstPeer)) continue;
+        if (id == QR || id == DirQrBtn || id == DirPasswordField || (id >= StatusLabel && id < FirstPeer)) continue;
         const auto &c = controls[id];
         if (!c.visible || !PtInRect(&c.rect, pt)) continue;
         if (c.scrollable && (pt.y < px(kHeaderH) || pt.y >= px(height - kFooterH))) continue;
@@ -141,13 +141,14 @@ static LRESULT onCreate(HWND w) {
     }
     resetRenderCache();
     hasFetched = false;
-    dialogs.directPasswordEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+    dialogs.directPasswordEdit = CreateWindowExW(0, L"EDIT", L"",
                                                  WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 1, 1, w,
                                                  (HMENU)(INT_PTR)201, GetModuleHandleW(nullptr), nullptr);
     if (dialogs.directPasswordEdit) {
         SetWindowSubclass(dialogs.directPasswordEdit, passwordEditProc, 2, 0);
         SendMessageW(dialogs.directPasswordEdit, EM_SETCUEBANNER, TRUE,
                      (LPARAM)L"自定义密码（回车保存，留空清除）");
+        SendMessageW(dialogs.directPasswordEdit, EM_SETLIMITTEXT, 64, 0);
         ShowWindow(dialogs.directPasswordEdit, SW_HIDE);
     }
     fonts();
@@ -252,9 +253,9 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         return onCreate(w);
     case WM_CTLCOLOREDIT:
         if ((HWND)b == dialogs.directPasswordEdit) {
-            SetBkColor((HDC)a, theme.bg);
+            SetBkColor((HDC)a, theme.fieldBg);
             SetTextColor((HDC)a, theme.ink);
-            return (LRESULT)theme.surfaceBrush;
+            return (LRESULT)theme.fieldBrush;
         }
         break;
     case WM_PAINT:

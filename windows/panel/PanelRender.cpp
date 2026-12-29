@@ -538,6 +538,10 @@ void initThemeColors() {
     if (theme.surfaceBrush)
         DeleteObject(theme.surfaceBrush);
     theme.surfaceBrush = CreateSolidBrush(theme.bg);
+    theme.fieldBg = theme.darkMode ? RGB(42, 46, 54) : theme.card;
+    if (theme.fieldBrush)
+        DeleteObject(theme.fieldBrush);
+    theme.fieldBrush = CreateSolidBrush(theme.fieldBg);
 
     if (mainWindow) {
         BOOL dark = theme.darkMode ? TRUE : FALSE;
@@ -621,6 +625,7 @@ void releaseRenderResources() {
     theme.dwFactory.Reset();
     theme.d2dFactory.Reset();
     if (theme.surfaceBrush) { DeleteObject(theme.surfaceBrush); theme.surfaceBrush = nullptr; }
+    if (theme.fieldBrush) { DeleteObject(theme.fieldBrush); theme.fieldBrush = nullptr; }
 }
 
 } // namespace panel_ui

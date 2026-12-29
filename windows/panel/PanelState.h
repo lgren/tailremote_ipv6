@@ -81,7 +81,7 @@ inline auto &bg = theme.bg, &card = theme.card, &line = theme.line, &dividerLine
             &muted = theme.muted, &accent = theme.accent, &accentText = theme.accentText, &tint = theme.tint,
             &good = theme.good, &goodPill = theme.goodPill, &goodText = theme.goodText, &rowHover = theme.rowHover,
             &btnHover = theme.btnHover, &segTrack = theme.segTrack, &segSelected = theme.segSelected,
-            &warnOrange = theme.warnOrange;
+            &warnOrange = theme.warnOrange, &fieldBg = theme.fieldBg;
 
 // Shared functions across Panel.cpp / PanelLayout.cpp / PanelDraw.cpp / PanelActions.cpp
 std::string utf8(const std::wstring &w);
