@@ -26,7 +26,7 @@ float currentCardH = 124.0f, targetCardH = 124.0f;
 float toggleAnim = 0.0f;
 bool userResized = false;
 LARGE_INTEGER animLastQpc{}, animQpcFreq{};
-bool tsCopied = false, directCopied = false, tsAiCopied = false, dirAiCopied = false;
+bool tsCopied = false, directCopied = false, tsAiCopied = false, dirAiCopied = false, directCodeCopied = false;
 bool hasFetched = false;
 std::optional<bool> pending;
 bool discovering = false, stalePeers = false;
@@ -47,7 +47,7 @@ std::optional<QrCode> qr;
 static std::vector<int> focusOrder() {
     std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole, TsGetTailscale,
                            TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirIpv6Toggle, DirAddrCombo, DirCopyBtn,
-                           DirResetBtn};
+                           DirCopyCodeBtn, DirResetBtn};
     for (int id = FirstPeer; id < int(controls.size()); ++id) order.push_back(id);
     order.insert(order.end(), {FooterVersion, RemoteUnlock, Login});
     return order;
@@ -141,6 +141,15 @@ static LRESULT onCreate(HWND w) {
     }
     resetRenderCache();
     hasFetched = false;
+    dialogs.directPasswordEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                                 WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 1, 1, w,
+                                                 (HMENU)(INT_PTR)201, GetModuleHandleW(nullptr), nullptr);
+    if (dialogs.directPasswordEdit) {
+        SetWindowSubclass(dialogs.directPasswordEdit, passwordEditProc, 2, 0);
+        SendMessageW(dialogs.directPasswordEdit, EM_SETCUEBANNER, TRUE,
+                     (LPARAM)L"自定义密码（回车保存，留空清除）");
+        ShowWindow(dialogs.directPasswordEdit, SW_HIDE);
+    }
     fonts();
     model.remoteUnlock = serviceInstalled();
     render(true);
@@ -241,6 +250,13 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     switch (msg) {
     case WM_CREATE:
         return onCreate(w);
+    case WM_CTLCOLOREDIT:
+        if ((HWND)b == dialogs.directPasswordEdit) {
+            SetBkColor((HDC)a, theme.bg);
+            SetTextColor((HDC)a, theme.ink);
+            return (LRESULT)theme.surfaceBrush;
+        }
+        break;
     case WM_PAINT:
         paint();
         return 0;
@@ -498,7 +514,7 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     auto w = CreateWindowExW(
         0, mainClass, L"TailRemote",
-        WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX,
+        WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT, std::min<int>(initW, work.right - work.left),
         std::min<int>(initH, work.bottom - work.top), nullptr, nullptr, instance, nullptr);
     if (!w) {

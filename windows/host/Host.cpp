@@ -504,12 +504,21 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     return replyError(res, "Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", 400);
                 next.port = static_cast<uint16_t>(p);
             }
+            const bool hasPasswordField = body["password"].isString();
+            if (hasPasswordField) {
+                std::string password = body.str("password");
+                if (!password.empty() && !isValidDirectPassword(password))
+                    return replyError(res, "Password may contain 1-64 letters, digits, or -._~!@$%^&*+=:", 400);
+                next.password = std::move(password);
+            }
             if (body.boolean("rotateToken", false) || (next.enabled && next.token.empty())) {
                 std::string tokErr;
                 next.token = generateDirectToken(&tokErr);
                 if (next.token.empty()) return replyError(res, tokErr.empty() ? "Failed to generate random token" : tokErr, 500);
+                if (!hasPasswordField) next.password.clear();
             }
-            const bool revokeDirect = (!next.enabled && prev.enabled) || (next.token != prev.token);
+            const bool revokeDirect = (!next.enabled && prev.enabled) || (next.token != prev.token) ||
+                                      (next.password != prev.password);
             std::string applyErr;
             bool applied = false;
             const bool ok = applyDirectConfigLocked(next, !test, &applyErr, &applied);

@@ -46,10 +46,12 @@ static bool extractDirectCookie(const Req& req, std::string& out) {
     }
     return false;
 }
-bool isDirectCookieValid(const Req& req, const std::string& token) {
-    if (token.empty()) return false;
+bool isDirectCookieValid(const Req& req, const std::string& token, const std::string& password) {
+    if (token.empty() && password.empty()) return false;
     std::string val;
-    return extractDirectCookie(req, val) && constantTimeEqual(val, token);
+    if (!extractDirectCookie(req, val)) return false;
+    if (!token.empty() && constantTimeEqual(val, token)) return true;
+    return !password.empty() && constantTimeEqual(val, password);
 }
 
 namespace {
@@ -240,6 +242,11 @@ DirectAuthResult attemptDirectTokenAuth(std::mutex& mutex, const DirectConfig& d
         matchedTokenOut = directCfg.token;
         return DirectAuthResult::Ok;
     }
+    if (!directCfg.password.empty() && constantTimeEqual(candidate, directCfg.password)) {
+        clearAuthFailuresLocked(authFailures, peer);
+        matchedTokenOut = directCfg.password;
+        return DirectAuthResult::Ok;
+    }
     recordAuthFailureLocked(authFailures, peer, now);
     return DirectAuthResult::Wrong;
 }
@@ -386,7 +393,9 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
                 std::lock_guard lock(mutex);
                 retryAfter = rateLimitRetryAfterLocked(authFailures, peer, now);
                 if (retryAfter == 0) {
-                    if (!directCfg.token.empty() && constantTimeEqual(cookieVal, directCfg.token)) {
+                    const bool matchesToken = !directCfg.token.empty() && constantTimeEqual(cookieVal, directCfg.token);
+                    const bool matchesPassword = !directCfg.password.empty() && constantTimeEqual(cookieVal, directCfg.password);
+                    if (matchesToken || matchesPassword) {
                         cookieAuth = true;
                     } else {
                         invalidCookie = true;

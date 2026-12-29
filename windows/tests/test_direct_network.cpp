@@ -55,6 +55,15 @@ int main() {
     CHECK(directQRURL("2408:8207:1234:5678::20", 7444, "A3K9M7") ==
           "HTTP://[2408:8207:1234:5678::20]:7444/T/A3K9M7");
     CHECK(directBaseURL("192.168.1.20", 7444) == "http://192.168.1.20:7444");
+    CHECK(directShareURL("192.168.1.42", 7444, "my-pass") == "http://192.168.1.42:7444/t/my-pass");
+    CHECK(directQRURL("192.168.1.42", 7444, "my-pass") == "HTTP://192.168.1.42:7444/t/my-pass");
+    CHECK(directShareURL("192.168.1.42", 7444, "p@ss:word") == "http://192.168.1.42:7444/t/p%40ss%3Aword");
+    CHECK(isValidDirectPassword("password123"));
+    CHECK(isValidDirectPassword("P@ss:word!"));
+    CHECK(!isValidDirectPassword(""));
+    CHECK(!isValidDirectPassword("has space"));
+    CHECK(!isValidDirectPassword("slash/no"));
+    CHECK(!isValidDirectPassword(std::string(65, 'a')));
 
     DirectInterface wlan{"WLAN", "192.168.1.20", "LAN \xC2\xB7 192.168.1.20"};
     DirectInterface llEth{"Ethernet", "169.254.10.20", "Ethernet \xC2\xB7 169.254.10.20"};
@@ -441,6 +450,11 @@ int main() {
         auto ipv6OnCfg = parseDirectConfig(ipv6OnDoc.root(), true);
         CHECK(ipv6OnCfg.ipv6);
         CHECK(ipv6OnCfg.token == "A3K9M7");
+        CHECK(ipv6OnCfg.password.empty());
+
+        auto passwordDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":true,"port":7444,"token":"A3K9M7","password":"my-pass"}})");
+        auto passwordCfg = parseDirectConfig(passwordDoc.root(), true);
+        CHECK(passwordCfg.password == "my-pass");
 
         // IPv6 is default-off in status and gets filtered out until enabled.
         DirectConfig statusOff;

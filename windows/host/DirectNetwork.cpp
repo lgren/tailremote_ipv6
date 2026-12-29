@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <array>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -195,6 +196,32 @@ bool isShortDirectToken(std::string_view token) {
     return true;
 }
 
+bool isValidDirectPassword(std::string_view password) {
+    if (password.empty() || password.size() > 64) return false;
+    for (unsigned char c : password) {
+        if (std::isalnum(c)) continue;
+        if (std::strchr("-._~!@$%^&*+=:", static_cast<int>(c)) != nullptr) continue;
+        return false;
+    }
+    return true;
+}
+
+static std::string urlEncodePath(std::string_view value) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(value.size() + 8);
+    for (unsigned char c : value) {
+        if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[c >> 4]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    return out;
+}
+
 std::string normalizeShortDirectCandidate(std::string_view candidate) {
     std::string out;
     out.reserve(candidate.size());
@@ -240,6 +267,8 @@ DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
     int port = sub.i32("port", int(DirectConfig::kDefaultPort));
     cfg.port = isValidDirectPort(port) ? static_cast<uint16_t>(port) : DirectConfig::kDefaultPort;
     cfg.token = sub.str("token");
+    cfg.password = sub.str("password");
+    if (!cfg.password.empty() && !isValidDirectPassword(cfg.password)) cfg.password.clear();
     return cfg;
 }
 
@@ -254,7 +283,8 @@ bool saveDirectConfig(const DirectConfig& cfg, std::string* err) {
         sub.set("enabled", cfg.enabled)
            .set("ipv6", cfg.ipv6)
            .set("port", cfg.port)
-           .set("token", cfg.token);
+           .set("token", cfg.token)
+           .set("password", cfg.password);
     }, err);
 }
 
@@ -486,17 +516,14 @@ std::string directBaseURL(const std::string& ip, uint16_t port) {
 
 std::string directShareURL(const std::string& ip, uint16_t port, const std::string& token) {
     const std::string authority = directURLHost(ip) + ":" + std::to_string(port);
-    if (isShortDirectToken(token)) {
-        return "http://" + authority + "/t/" + token;
-    }
-    return "http://" + authority + "/?token=" + token;
+    return "http://" + authority + "/t/" + urlEncodePath(token);
 }
 
 std::string directQRURL(const std::string& ip, uint16_t port, const std::string& token) {
     if (isShortDirectToken(token)) {
         return "HTTP://" + directURLHost(ip) + ":" + std::to_string(port) + "/T/" + token;
     }
-    return directShareURL(ip, port, token);
+    return "HTTP://" + directURLHost(ip) + ":" + std::to_string(port) + "/t/" + urlEncodePath(token);
 }
 
 void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::string& error, bool includeToken) {
@@ -519,10 +546,13 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
         }
     }
     if (!error.empty()) payload.set("error", error);
-    if (includeToken && !cfg.token.empty()) {
+    if (includeToken) {
         payload.set("token", cfg.token);
-        auto urls = payload.addArr("urls");
-        for (const auto& u : shareUrls) urls.push(u);
+        payload.set("password", cfg.password);
+        if (!cfg.token.empty()) {
+            auto urls = payload.addArr("urls");
+            for (const auto& u : shareUrls) urls.push(u);
+        }
     }
 }
 

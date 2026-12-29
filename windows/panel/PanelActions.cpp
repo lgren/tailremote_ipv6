@@ -337,6 +337,39 @@ void sendDirectAction(std::string payload) {
     }).detach();
 }
 
+void commitDirectPasswordEdit() {
+    if (!dialogs.directPasswordEdit || !IsWindow(dialogs.directPasswordEdit))
+        return;
+    const std::wstring password = getText(dialogs.directPasswordEdit);
+    if (password == model.directPassword)
+        return;
+    model.directPassword = password;
+    auto doc = tv::MutJsonDoc::object();
+    doc.root().set("password", utf8(password));
+    render();
+    sendDirectAction(doc.dump());
+}
+
+LRESULT CALLBACK passwordEditProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_KEYDOWN) {
+        if (a == VK_RETURN) {
+            commitDirectPasswordEdit();
+            if (window && IsWindow(window)) SetFocus(window);
+            return 0;
+        }
+        if (a == VK_ESCAPE) {
+            SetWindowTextW(w, model.directPassword.c_str());
+            if (window && IsWindow(window)) SetFocus(window);
+            return 0;
+        }
+    } else if (msg == WM_KILLFOCUS) {
+        commitDirectPasswordEdit();
+    } else if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(w, passwordEditProc, id);
+    }
+    return DefSubclassProc(w, msg, a, b);
+}
+
 
 void beginDiscovery(bool background) {
     if (discovering || IsIconic(window))
@@ -602,6 +635,14 @@ void activate(int id) {
     }
     case DirCopyBtn: {
         copyTextToClipboard(currentDirectShareUrl(), 4);
+        return;
+    }
+    case DirCopyCodeBtn: {
+        if (!model.directToken.empty()) {
+            copyTextToClipboard(model.directToken, 15);
+            directCodeCopied = true;
+            render();
+        }
         return;
     }
     case DirResetBtn: {

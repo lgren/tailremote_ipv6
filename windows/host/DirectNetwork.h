@@ -13,6 +13,7 @@ struct DirectConfig {
     bool ipv6 = false;
     uint16_t port = kDefaultPort;
     std::string token;
+    std::string password; // optional user-defined Direct Network password
 };
 
 struct DirectInterface {
@@ -24,6 +25,7 @@ struct DirectInterface {
 bool isValidDirectPort(int port);
 std::string generateDirectToken(std::string* err = nullptr);
 bool isShortDirectToken(std::string_view token);
+bool isValidDirectPassword(std::string_view password);
 std::string normalizeShortDirectCandidate(std::string_view candidate);
 bool directTokenMatches(std::string_view candidate, std::string_view expected);
 bool constantTimeEqual(std::string_view a, std::string_view b);

@@ -323,6 +323,29 @@ class HTTPContract(unittest.TestCase):
         self.assertFalse(cfg['ipv6'])
         self.wait(lambda: self.request(port=p)[0] == 200)
         self.assertEqual(self.request('/api/status', headers={'Cookie':'tr_direct='+token}, port=p)[0], 200)
+    def test_direct_custom_password_credential(self):
+        p, token = self.enable()
+        r = self.post('/api/direct', json.dumps({'enabled':True,'port':p,'password':'bad pass'}).encode())
+        self.assertEqual(r[0], 400)
+        cfg = self.direct(p, password='my-pass')
+        self.assertEqual(cfg.get('password'), 'my-pass')
+        # Generated share links stay on the access code even when a custom password is set.
+        self.assertTrue(any('/t/' + token in u for u in cfg.get('urls', [])), cfg)
+        self.assertFalse(any('/t/my-pass' in u for u in cfg.get('urls', [])), cfg)
+        # Custom password bootstraps cookie and authenticates Direct requests.
+        r = self.request('/t/my-pass', port=p)
+        self.assertEqual(r[0], 302)
+        self.assertIn('tr_direct=my-pass', r[1].get('set-cookie', ''))
+        self.assertEqual(self.request('/api/status', headers={'Cookie':'tr_direct=my-pass'}, port=p)[0], 200)
+        # Generated access code remains valid too.
+        r = self.request('/t/' + token, port=p)
+        self.assertEqual(r[0], 302)
+        self.assertIn('tr_direct=' + token, r[1].get('set-cookie', ''))
+        self.assertEqual(self.request('/api/status', headers={'Cookie':'tr_direct=' + token}, port=p)[0], 200)
+        # Clearing password keeps share URLs on the access code.
+        cfg = self.direct(p, password='')
+        self.assertEqual(cfg.get('password'), '')
+        self.assertTrue(any('/t/' + token in u for u in cfg.get('urls', [])), cfg)
     def test_api_body_limits(self):
         # /api/settings is forbidden in test mode after body parsing; no settings are written.
         for path,limit,accepted in [('/api/settings',512*1024,403),('/api/clipboard',4*1024*1024,400)]:

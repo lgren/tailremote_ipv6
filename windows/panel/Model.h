@@ -35,6 +35,8 @@ struct Snapshot {
     bool directEnabled = false;
     bool directIpv6 = false;
     int directPort = 7444;
+    std::wstring directToken;
+    std::wstring directPassword;
     std::wstring directError;
     std::vector<DirectAddress> directAddresses;
     std::string language = tv::i18n::detectSystemLanguage();
@@ -159,6 +161,8 @@ inline Snapshot fetch(std::optional<bool> setting) {
         s.directEnabled = d.boolean("enabled", false);
         s.directIpv6 = d.boolean("ipv6", false);
         s.directPort = d.i32("port", 7444);
+        s.directToken = wide(d.str("token"));
+        s.directPassword = wide(d.str("password"));
         s.directError = wide(d.str("error"));
         d["addresses"].forEachArray([&](tv::JsonVal a) {
             if (!a.isObject()) return;

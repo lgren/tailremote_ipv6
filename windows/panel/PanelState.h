@@ -36,7 +36,7 @@ extern float currentCardH, targetCardH;
 extern float toggleAnim;
 extern bool userResized;
 extern LARGE_INTEGER animLastQpc, animQpcFreq;
-extern bool tsCopied, directCopied, tsAiCopied, dirAiCopied;
+extern bool tsCopied, directCopied, tsAiCopied, dirAiCopied, directCodeCopied;
 extern bool hasFetched;
 extern std::optional<bool> pending;
 extern bool discovering, stalePeers;
@@ -120,6 +120,8 @@ void copyAiPrompt(const std::wstring &context, const std::wstring &rawError, con
 void copy();
 void pumpDirectToggleQueue();
 void toggleDirectOptimistic(bool next);
+void commitDirectPasswordEdit();
+LRESULT CALLBACK passwordEditProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR ref);
 void beginDiscovery(bool background = false);
 void showPeers(std::optional<std::vector<Peer>> &result, bool complete = true);
 bool openUrl(const std::wstring &url, bool appMode = false);
