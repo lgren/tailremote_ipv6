@@ -271,7 +271,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         }
         break;
     case WM_COMMAND:
-        if ((HWND)lParam == dialogs.directPasswordEdit && HIWORD(a) == EN_CHANGE) {
+        if ((HWND)b == dialogs.directPasswordEdit && HIWORD(a) == EN_CHANGE) {
             const bool enabled = model.reachable && model.directEnabled && directPasswordAvailable();
             if (DirCopyPasswordBtn < int(controls.size()) && controls[DirCopyPasswordBtn].enabled != enabled) {
                 controls[DirCopyPasswordBtn].enabled = enabled;
