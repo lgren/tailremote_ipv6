@@ -111,6 +111,19 @@ std::string currentVersion() {
         if (size > 0) {
             std::vector<uint8_t> buf(size);
             if (GetFileVersionInfoW(self.c_str(), 0, size, buf.data())) {
+                wchar_t* product = nullptr;
+                UINT productLen = 0;
+                if (VerQueryValueW(buf.data(), L"\\StringFileInfo\\040904b0\\ProductVersion",
+                                   reinterpret_cast<void**>(&product), &productLen) &&
+                    product && productLen > 0) {
+                    int need = WideCharToMultiByte(CP_UTF8, 0, product, -1, nullptr, 0, nullptr, nullptr);
+                    if (need > 1) {
+                        std::string version(static_cast<size_t>(need), '\0');
+                        WideCharToMultiByte(CP_UTF8, 0, product, -1, version.data(), need, nullptr, nullptr);
+                        while (!version.empty() && (version.back() == '\0' || version.back() == ' ')) version.pop_back();
+                        if (!version.empty()) return version;
+                    }
+                }
                 VS_FIXEDFILEINFO* fi = nullptr;
                 UINT len = 0;
                 if (VerQueryValueW(buf.data(), L"\\", reinterpret_cast<void**>(&fi), &len) && fi) {
