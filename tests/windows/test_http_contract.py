@@ -332,16 +332,31 @@ class HTTPContract(unittest.TestCase):
         # Generated share links stay on the access code even when a custom password is set.
         self.assertTrue(any('/t/' + token in u for u in cfg.get('urls', [])), cfg)
         self.assertFalse(any('/t/my-pass' in u for u in cfg.get('urls', [])), cfg)
-        # Custom password bootstraps cookie and authenticates Direct requests.
-        r = self.request('/t/my-pass', port=p)
+        # Custom password is accepted on /p/<password>, not on /t/.
+        r = self.request('/p/my-pass', port=p)
         self.assertEqual(r[0], 302)
         self.assertIn('tr_direct=my-pass', r[1].get('set-cookie', ''))
         self.assertEqual(self.request('/api/status', headers={'Cookie':'tr_direct=my-pass'}, port=p)[0], 200)
-        # Generated access code remains valid too.
+        r = self.request('/t/my-pass', port=p)
+        self.assertEqual(r[0], 302)
+        self.assertNotIn('tr_direct=my-pass', r[1].get('set-cookie', ''))
+        r = self.request('/p/' + token, port=p)
+        self.assertEqual(r[0], 302)
+        self.assertNotIn('tr_direct=' + token, r[1].get('set-cookie', ''))
+        # Generated access code remains valid on /t/<access code>.
         r = self.request('/t/' + token, port=p)
         self.assertEqual(r[0], 302)
         self.assertIn('tr_direct=' + token, r[1].get('set-cookie', ''))
         self.assertEqual(self.request('/api/status', headers={'Cookie':'tr_direct=' + token}, port=p)[0], 200)
+        # Custom address is accepted and appears as a selectable dropdown entry with access-code URLs.
+        cfg = self.direct(p, customAddress='remote.example.com')
+        self.assertEqual(cfg.get('customAddress'), 'remote.example.com')
+        rows = [a for a in cfg.get('addresses', []) if a.get('address') == 'remote.example.com']
+        self.assertTrue(rows, cfg)
+        self.assertTrue(rows[0]['shareUrl'].endswith('/t/' + token), rows[0])
+        self.assertEqual(rows[0]['url'], f'http://remote.example.com:{p}')
+        r = self.post('/api/direct', json.dumps({'enabled':True,'port':p,'customAddress':'bad/host'}).encode())
+        self.assertEqual(r[0], 400)
         # Clearing password keeps share URLs on the access code.
         cfg = self.direct(p, password='')
         self.assertEqual(cfg.get('password'), '')

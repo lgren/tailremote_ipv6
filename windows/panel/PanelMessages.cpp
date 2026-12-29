@@ -33,6 +33,11 @@ LRESULT handlePanelTimer(HWND w, UINT_PTR timer) {
         KillTimer(w, 15);
         render();
     }
+    if (timer == 16) {
+        directPasswordCopied = false;
+        KillTimer(w, 16);
+        render();
+    }
     if (timer == 11) {
         KillTimer(w, 11);
         copiedPeerDns.clear();

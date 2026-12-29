@@ -55,7 +55,7 @@ static void drawControl(int id) {
     } else if (id == DirIpv6Toggle) {
         const float swW = pxf(34.0f);
         const float swH = float(bh) - pxf(4.0f);
-        drawText(L"IPv6", fmtRegular.Get(), 0.0f, 0.0f, std::max(0.0f, float(bw) - swW - pxf(8.0f)),
+        drawText(L"IPv6", fmtRegular.Get(), 0.0f, 0.0f, std::max(0.0f, float(bw) - swW - pxf(4.0f)),
                  float(bh), enabled ? ink : muted);
         drawToggleSwitch(float(bw) - swW, pxf(2.0f), swW, swH, model.directIpv6 ? 1.0f : 0.0f, hot, enabled);
     } else if (id == DirPortPill) {
@@ -67,7 +67,7 @@ static void drawControl(int id) {
         COLORREF fill = pressed ? tint : hot ? btnHover : segTrack;
         fillRoundRect(0.0f, pxf(0.5f), pillW, pillH, pillH * 0.5f, fill, line, hot ? 0.9f : 0.0f, 1.0f);
         drawText(text, tf, 0.0f, 0.0f, pillW, float(bh), hot ? ink : muted, DWRITE_TEXT_ALIGNMENT_CENTER);
-    } else if (id == DirPasswordField) {
+    } else if (id == DirPasswordField || id == DirCustomAddrField) {
         COLORREF fill = !enabled ? bg : fieldBg;
         fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(8.0f), fill, line, 1.0f, 1.0f);
     } else if (id == DirAddrCombo) {
@@ -627,8 +627,9 @@ void paint() {
         rt->PushAxisAlignedClip(D2D1::RectF(0, float(px(82)-scrollY), float(client.right),
                                             pxf(82 + cardH)-scrollY), D2D1_ANTIALIAS_MODE_ALIASED);
         for (int id : {HostLabel, HintLabel, Copy, QR, TsOpenConsole, TsGetTailscale, TsCopyAiBtn, DirectTitle, DirToggle,
-                       DirectSubtitle, DirCopyAiBtn, DirPortPill, DirIpv6Toggle, DirAddrCombo, NoInterface, DirCopyBtn,
-                       DirCopyCodeBtn, DirResetBtn, DirPasswordField, DirQrBtn})
+                       DirectSubtitle, DirCopyAiBtn, DirPortPill, DirIpv6Toggle, DirCustomAddrField, DirAddrCombo,
+                       NoInterface, DirCopyBtn, DirCopyCodeBtn, DirResetBtn, DirPasswordField, DirCopyPasswordBtn,
+                       DirQrBtn})
             drawControl(id);
         rt->PopAxisAlignedClip();
         drawControl(PeersTitle);

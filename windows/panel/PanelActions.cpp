@@ -206,6 +206,13 @@ std::wstring currentDirectQrUrl() {
     return a.shareUrl.empty() ? a.url : a.shareUrl;
 }
 
+std::wstring currentDirectBaseUrl() {
+    if (model.directAddresses.empty())
+        return {};
+    int idx = std::clamp(directAddrIndex, 0, int(model.directAddresses.size()) - 1);
+    return model.directAddresses[idx].url;
+}
+
 void copyTextToClipboard(const std::wstring &text, UINT timerId, UINT durationMs) {
     if (text.empty())
         return;
@@ -368,6 +375,64 @@ LRESULT CALLBACK passwordEditProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR
         RemoveWindowSubclass(w, passwordEditProc, id);
     }
     return DefSubclassProc(w, msg, a, b);
+}
+
+void commitCustomAddressEdit() {
+    if (!dialogs.directCustomEdit || !IsWindow(dialogs.directCustomEdit))
+        return;
+    const std::wstring address = getText(dialogs.directCustomEdit);
+    if (address == model.directCustomAddress)
+        return;
+    model.directCustomAddress = address;
+    auto doc = tv::MutJsonDoc::object();
+    doc.root().set("customAddress", utf8(address));
+    render();
+    sendDirectAction(doc.dump());
+}
+
+static std::wstring trimWs(const std::wstring &s) {
+    const auto first = s.find_first_not_of(L" \t\r\n");
+    if (first == std::wstring::npos) return {};
+    const auto last = s.find_last_not_of(L" \t\r\n");
+    return s.substr(first, last - first + 1);
+}
+
+LRESULT CALLBACK customAddressEditProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_KEYDOWN) {
+        if (a == VK_RETURN) {
+            commitCustomAddressEdit();
+            if (window && IsWindow(window)) SetFocus(window);
+            return 0;
+        }
+        if (a == VK_ESCAPE) {
+            SetWindowTextW(w, model.directCustomAddress.c_str());
+            if (window && IsWindow(window)) SetFocus(window);
+            return 0;
+        }
+    } else if (msg == WM_KILLFOCUS) {
+        commitCustomAddressEdit();
+    } else if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(w, customAddressEditProc, id);
+    }
+    return DefSubclassProc(w, msg, a, b);
+}
+
+static std::wstring urlEncodePathUtf8(const std::wstring &text) {
+    static const wchar_t kHex[] = L"0123456789ABCDEF";
+    const std::string bytes = utf8(text);
+    std::wstring out;
+    out.reserve(text.size() + 8);
+    for (unsigned char c : bytes) {
+        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            c == '-' || c == '.' || c == '_' || c == '~') {
+            out.push_back(static_cast<wchar_t>(c));
+        } else {
+            out.push_back(L'%');
+            out.push_back(kHex[c >> 4]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    return out;
 }
 
 
@@ -643,6 +708,19 @@ void activate(int id) {
             directCodeCopied = true;
             render();
         }
+        return;
+    }
+    case DirCopyPasswordBtn: {
+        commitDirectPasswordEdit();
+        const std::wstring password = trimWs(model.directPassword);
+        if (password.empty())
+            return;
+        const std::wstring base = currentDirectBaseUrl();
+        if (base.empty())
+            return;
+        copyTextToClipboard(base + L"/p/" + urlEncodePathUtf8(password), 16);
+        directPasswordCopied = true;
+        render();
         return;
     }
     case DirResetBtn: {

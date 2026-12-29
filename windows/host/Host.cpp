@@ -511,11 +511,19 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     return replyError(res, "Password may contain 1-64 letters, digits, or -._~!@$%^&*+=:", 400);
                 next.password = std::move(password);
             }
+            if (body["customAddress"].isString()) {
+                std::string raw = body.str("customAddress");
+                const auto first = raw.find_first_not_of(" \t\r\n");
+                const auto last = raw.find_last_not_of(" \t\r\n");
+                std::string custom = first == std::string::npos ? std::string{} : raw.substr(first, last - first + 1);
+                if (!custom.empty() && !isValidDirectCustomAddress(custom))
+                    return replyError(res, "Enter a valid IP address or domain name", 400);
+                next.customAddress = std::move(custom);
+            }
             if (body.boolean("rotateToken", false) || (next.enabled && next.token.empty())) {
                 std::string tokErr;
                 next.token = generateDirectToken(&tokErr);
                 if (next.token.empty()) return replyError(res, tokErr.empty() ? "Failed to generate random token" : tokErr, 500);
-                if (!hasPasswordField) next.password.clear();
             }
             const bool revokeDirect = (!next.enabled && prev.enabled) || (next.token != prev.token) ||
                                       (next.password != prev.password);

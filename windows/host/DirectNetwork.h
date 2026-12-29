@@ -14,6 +14,7 @@ struct DirectConfig {
     uint16_t port = kDefaultPort;
     std::string token;
     std::string password; // optional user-defined Direct Network password
+    std::string customAddress; // optional custom IP or domain advertised in share links
 };
 
 struct DirectInterface {
@@ -26,6 +27,7 @@ bool isValidDirectPort(int port);
 std::string generateDirectToken(std::string* err = nullptr);
 bool isShortDirectToken(std::string_view token);
 bool isValidDirectPassword(std::string_view password);
+bool isValidDirectCustomAddress(std::string_view address);
 std::string normalizeShortDirectCandidate(std::string_view candidate);
 bool directTokenMatches(std::string_view candidate, std::string_view expected);
 bool constantTimeEqual(std::string_view a, std::string_view b);

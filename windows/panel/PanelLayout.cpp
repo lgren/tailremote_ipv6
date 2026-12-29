@@ -177,7 +177,7 @@ float desiredCardHeight() {
         return (isTailscaleHttpsRequired() || isTailscaleUnexpectedError()) ? 114.0f : 72.0f;
     }
     if (model.directEnabled)
-        return model.directError.empty() ? 196.0f : 238.0f;
+        return model.directError.empty() ? 232.0f : 274.0f;
     return model.directError.empty() ? 72.0f : 114.0f;
 }
 
@@ -325,30 +325,41 @@ void layout() {
     const int dirRowLeft = 36;
     const int dirRowRight = compact() ? width - 36 : width - 36 - 88 - 12;
     const int dirRowW = std::max(140, dirRowRight - dirRowLeft);
-    const int ipv6ToggleW = 96;
-    const int dirComboW = std::max(100, dirRowW - ipv6ToggleW - 8);
+    const int ipv6ToggleW = 70;
     const int dirRowY = cardTop + 66 + dirErrShift;
     putScrollable(DirIpv6Toggle, dirRowLeft, dirRowY + 2, ipv6ToggleW, 24);
-    putScrollable(DirAddrCombo, dirRowLeft + ipv6ToggleW + 8, dirRowY, dirComboW, 28);
-    putScrollable(NoInterface, dirRowLeft + ipv6ToggleW + 8, dirRowY + 4, dirComboW, 20);
+    putScrollable(DirCustomAddrField, dirRowLeft + ipv6ToggleW + 8, dirRowY,
+                  std::max(100, dirRowW - ipv6ToggleW - 8), 28);
+    putScrollable(DirAddrCombo, dirRowLeft, cardTop + 100 + dirErrShift, dirRowW, 28);
+    putScrollable(NoInterface, dirRowLeft, cardTop + 104 + dirErrShift, dirRowW, 20);
     {
         float dirScaleF = float(dpi * textScale) / 9600.0f;
         const int codeBtnW = std::clamp(
             int(std::ceil(measureTextWidth(controls[DirCopyCodeBtn].text, fmtSemiBold.Get()) / dirScaleF)) + 24, 78, 150);
         int rowX = 36;
-        putScrollable(DirCopyBtn, rowX, cardTop + 104 + dirErrShift, 116, 30);
+        putScrollable(DirCopyBtn, rowX, cardTop + 140 + dirErrShift, 116, 30);
         rowX += 116 + 6;
-        putScrollable(DirCopyCodeBtn, rowX, cardTop + 104 + dirErrShift, codeBtnW, 30);
+        putScrollable(DirCopyCodeBtn, rowX, cardTop + 140 + dirErrShift, codeBtnW, 30);
         rowX += codeBtnW + 6;
-        putScrollable(DirResetBtn, rowX, cardTop + 104 + dirErrShift, 34, 30);
+        putScrollable(DirResetBtn, rowX, cardTop + 140 + dirErrShift, 34, 30);
     }
     putScrollable(DirQrBtn, width - 36 - 88, cardTop + 84 + dirErrShift, 88, 88);
-    const int inputY = cardTop + 142 + dirErrShift;
-    putScrollable(DirPasswordField, dirRowLeft, inputY, dirRowW, 30);
-    if (dialogs.directPasswordEdit) {
-        RECT field = controls[DirPasswordField].rect;
+    {
+        float dirScaleF = float(dpi * textScale) / 9600.0f;
+        const int copyPwW = std::clamp(
+            int(std::ceil(measureTextWidth(controls[DirCopyPasswordBtn].text, fmtSemiBold.Get()) / dirScaleF)) + 24,
+            110, 150);
+        const int inputY = cardTop + 178 + dirErrShift;
+        const int inputW = std::max(100, dirRowW - copyPwW - 8);
+        putScrollable(DirPasswordField, dirRowLeft, inputY, inputW, 30);
+        putScrollable(DirCopyPasswordBtn, dirRowLeft + inputW + 8, inputY, copyPwW, 30);
+    }
+    auto placeEdit = [&](HWND edit, int fieldId) {
+        if (!edit)
+            return;
+        RECT field = controls[fieldId].rect;
         RECT editRect{field.left + px(10), field.top + px(4), field.right - px(10), field.bottom - px(4)};
-        const bool showEdit = controls[DirPasswordField].visible && model.reachable;
+        const bool showEdit = controls[fieldId].visible && model.reachable;
         const int clipTop = px(kHeaderH), clipBottom = px(height - kFooterH);
         const int cardTopPx = pxf(82.0f) - scrollY;
         const float layoutCardH = std::max(currentCardH, targetCardH);
@@ -356,14 +367,15 @@ void layout() {
         const bool visibleEdit = showEdit && editRect.bottom > clipTop && editRect.top < clipBottom &&
                                  editRect.bottom > cardTopPx && editRect.top < cardBottomPx;
         if (visibleEdit) {
-            SetWindowPos(dialogs.directPasswordEdit, HWND_TOP, editRect.left, editRect.top,
-                         editRect.right - editRect.left, editRect.bottom - editRect.top,
-                         SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            EnableWindow(dialogs.directPasswordEdit, TRUE);
+            SetWindowPos(edit, HWND_TOP, editRect.left, editRect.top, editRect.right - editRect.left,
+                         editRect.bottom - editRect.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            EnableWindow(edit, TRUE);
         } else {
-            ShowWindow(dialogs.directPasswordEdit, SW_HIDE);
+            ShowWindow(edit, SW_HIDE);
         }
-    }
+    };
+    placeEdit(dialogs.directCustomEdit, DirCustomAddrField);
+    placeEdit(dialogs.directPasswordEdit, DirPasswordField);
 
     layoutDevices();
 
@@ -402,12 +414,15 @@ void layout() {
 
 void fonts() {
     initThemeFonts();
-    if (dialogs.directPasswordEdit && dpi > 0) {
+    if ((dialogs.directPasswordEdit || dialogs.directCustomEdit) && dpi > 0) {
         int h = -MulDiv(13, dpi * textScale, 9600);
         HFONT nextFont = CreateFontW(h, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                                      CLIP_DEFAULT_PRECIS, CLEARTYPE_NATURAL_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         if (nextFont) {
-            SendMessageW(dialogs.directPasswordEdit, WM_SETFONT, (WPARAM)nextFont, TRUE);
+            if (dialogs.directPasswordEdit)
+                SendMessageW(dialogs.directPasswordEdit, WM_SETFONT, (WPARAM)nextFont, TRUE);
+            if (dialogs.directCustomEdit)
+                SendMessageW(dialogs.directCustomEdit, WM_SETFONT, (WPARAM)nextFont, TRUE);
             if (dialogs.directPasswordFont) DeleteObject(dialogs.directPasswordFont);
             dialogs.directPasswordFont = nextFont;
         }
@@ -426,6 +441,7 @@ struct RenderCache {
     bool directEnabled = false;
     bool directIpv6 = false;
     bool directCodeCopied = false;
+    bool directPasswordCopied = false;
     std::wstring directToken;
     bool errHint = false;
     bool httpsReq = false;
@@ -570,16 +586,26 @@ void render(bool forceLayout) {
     set(DirCopyBtn, T(directCopied ? tv::i18n::Key::BtnCopied : tv::i18n::Key::BtnCopyLink));
     set(DirCopyCodeBtn, directCodeCopied ? T(tv::i18n::Key::BtnCopied)
                                          : (model.directToken.empty() ? L"" : L"复制 " + model.directToken));
+    set(DirCopyPasswordBtn, directPasswordCopied ? T(tv::i18n::Key::BtnCopied) : L"复制密码链接");
     if (directCodeCopied != c.directCodeCopied || model.directToken != c.directToken) {
         c.directCodeCopied = directCodeCopied;
         c.directToken = model.directToken;
         invalidateControl(DirCopyCodeBtn);
         needLayout = true;
     }
+    if (directPasswordCopied != c.directPasswordCopied) {
+        c.directPasswordCopied = directPasswordCopied;
+        invalidateControl(DirCopyPasswordBtn);
+    }
     if (dialogs.directPasswordEdit && GetFocus() != dialogs.directPasswordEdit) {
         const std::wstring currentText = getText(dialogs.directPasswordEdit);
         if (currentText != model.directPassword)
             SetWindowTextW(dialogs.directPasswordEdit, model.directPassword.c_str());
+    }
+    if (dialogs.directCustomEdit && GetFocus() != dialogs.directCustomEdit) {
+        const std::wstring currentText = getText(dialogs.directCustomEdit);
+        if (currentText != model.directCustomAddress)
+            SetWindowTextW(dialogs.directCustomEdit, model.directCustomAddress.c_str());
     }
     if (dirAiCopied != c.dirAiCopied) {
         c.dirAiCopied = dirAiCopied;
@@ -614,11 +640,13 @@ void render(bool forceLayout) {
     showIfChanged(DirCopyAiBtn, showDirect && hasDirectErr);
     showIfChanged(DirPortPill, showDirect);
     showIfChanged(DirIpv6Toggle, showExpanded);
+    showIfChanged(DirCustomAddrField, showExpanded);
     showIfChanged(DirAddrCombo, showExpanded && !model.directAddresses.empty());
     showIfChanged(NoInterface, showExpanded && model.directAddresses.empty());
     showIfChanged(DirCopyBtn, showExpanded);
     showIfChanged(DirCopyCodeBtn, showExpanded && !model.directToken.empty());
     showIfChanged(DirPasswordField, showExpanded);
+    showIfChanged(DirCopyPasswordBtn, showExpanded);
     showIfChanged(DirResetBtn, showExpanded);
     showIfChanged(DirQrBtn, showExpanded && directQr.has_value() && !compact());
 
@@ -626,9 +654,11 @@ void render(bool forceLayout) {
     enableIfChanged(DirCopyAiBtn, showDirect && hasDirectErr);
     enableIfChanged(DirPortPill, model.reachable);
     enableIfChanged(DirIpv6Toggle, showExpanded && model.reachable);
+    enableIfChanged(DirCustomAddrField, showExpanded && model.reachable);
     enableIfChanged(DirCopyBtn, showExpanded && !share.empty());
     enableIfChanged(DirCopyCodeBtn, showExpanded && !model.directToken.empty());
     enableIfChanged(DirPasswordField, showExpanded && model.reachable);
+    enableIfChanged(DirCopyPasswordBtn, showExpanded && model.reachable);
     enableIfChanged(DirResetBtn, showExpanded && model.reachable);
     enableIfChanged(DirQrBtn, showExpanded && directQr.has_value() && !compact());
 

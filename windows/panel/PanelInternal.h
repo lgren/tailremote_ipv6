@@ -75,6 +75,8 @@ enum ID {
     DirIpv6Toggle = 35,
     DirCopyCodeBtn = 36,
     DirPasswordField = 37,
+    DirCustomAddrField = 38,
+    DirCopyPasswordBtn = 39,
     StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
     PeersTitle, EmptyLabel, FirstPeer
 };
@@ -128,6 +130,7 @@ struct DialogState {
     bool portApplying = false;
 
     HWND directPasswordEdit = nullptr;
+    HWND directCustomEdit = nullptr;
     HFONT directPasswordFont = nullptr;
 
     std::optional<tv::updater::UpdateInfo> activeUpdateInfo;

@@ -37,6 +37,7 @@ struct Snapshot {
     int directPort = 7444;
     std::wstring directToken;
     std::wstring directPassword;
+    std::wstring directCustomAddress;
     std::wstring directError;
     std::vector<DirectAddress> directAddresses;
     std::string language = tv::i18n::detectSystemLanguage();
@@ -163,6 +164,7 @@ inline Snapshot fetch(std::optional<bool> setting) {
         s.directPort = d.i32("port", 7444);
         s.directToken = wide(d.str("token"));
         s.directPassword = wide(d.str("password"));
+        s.directCustomAddress = wide(d.str("customAddress"));
         s.directError = wide(d.str("error"));
         d["addresses"].forEachArray([&](tv::JsonVal a) {
             if (!a.isObject()) return;

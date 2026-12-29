@@ -222,6 +222,40 @@ static std::string urlEncodePath(std::string_view value) {
     return out;
 }
 
+bool isValidDirectCustomAddress(std::string_view address) {
+    if (address.empty() || address.size() > 253) return false;
+    for (unsigned char c : address) {
+        if (c <= 0x20 || c >= 0x7F) return false;
+        if (c == '/' || c == '\\' || c == '?' || c == '#' || c == '@' || c == '%' || c == '[' || c == ']') {
+            /* Bracketed IPv6 literals are accepted below; check those before rejecting brackets. */
+            if (c != '[' && c != ']') return false;
+        }
+    }
+    std::string value(address);
+    if (value.size() >= 2 && value.front() == '[' && value.back() == ']') {
+        in6_addr parsed{};
+        std::string inner = value.substr(1, value.size() - 2);
+        return InetPtonA(AF_INET6, inner.c_str(), &parsed) == 1;
+    }
+    if (value.front() == '[' || value.back() == ']') return false;
+    in_addr v4{};
+    if (InetPtonA(AF_INET, value.c_str(), &v4) == 1) return true;
+    in6_addr v6{};
+    if (value.find(':') != std::string::npos) return InetPtonA(AF_INET6, value.c_str(), &v6) == 1;
+    size_t labelStart = 0;
+    for (size_t i = 0; i <= value.size(); ++i) {
+        if (i == value.size() || value[i] == '.') {
+            size_t len = i - labelStart;
+            if (len == 0 || len > 63) return false;
+            if (value[labelStart] == '-' || value[i - 1] == '-') return false;
+            labelStart = i + 1;
+        } else if (!std::isalnum(static_cast<unsigned char>(value[i])) && value[i] != '-') {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::string normalizeShortDirectCandidate(std::string_view candidate) {
     std::string out;
     out.reserve(candidate.size());
@@ -269,6 +303,8 @@ DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
     cfg.token = sub.str("token");
     cfg.password = sub.str("password");
     if (!cfg.password.empty() && !isValidDirectPassword(cfg.password)) cfg.password.clear();
+    cfg.customAddress = sub.str("customAddress");
+    if (!cfg.customAddress.empty() && !isValidDirectCustomAddress(cfg.customAddress)) cfg.customAddress.clear();
     return cfg;
 }
 
@@ -284,7 +320,8 @@ bool saveDirectConfig(const DirectConfig& cfg, std::string* err) {
            .set("ipv6", cfg.ipv6)
            .set("port", cfg.port)
            .set("token", cfg.token)
-           .set("password", cfg.password);
+           .set("password", cfg.password)
+           .set("customAddress", cfg.customAddress);
     }, err);
 }
 
@@ -545,10 +582,31 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
             shareUrls.push_back(std::move(share));
         }
     }
+    if (!cfg.customAddress.empty()) {
+        bool duplicate = false;
+        for (const auto& iface : ifaces) {
+            if (!cfg.ipv6 && iface.address.find(':') != std::string::npos) continue;
+            if (iface.address == cfg.customAddress) { duplicate = true; break; }
+        }
+        if (!duplicate) {
+            auto row = addresses.pushObj();
+            row.set("interface", "Custom")
+               .set("address", cfg.customAddress)
+               .set("label", "自定义 \xC2\xB7 " + cfg.customAddress)
+               .set("url", directBaseURL(cfg.customAddress, cfg.port));
+            if (includeToken && !cfg.token.empty()) {
+                auto share = directShareURL(cfg.customAddress, cfg.port, cfg.token);
+                row.set("shareUrl", share);
+                row.set("qrUrl", directQRURL(cfg.customAddress, cfg.port, cfg.token));
+                shareUrls.push_back(std::move(share));
+            }
+        }
+    }
     if (!error.empty()) payload.set("error", error);
     if (includeToken) {
         payload.set("token", cfg.token);
         payload.set("password", cfg.password);
+        payload.set("customAddress", cfg.customAddress);
         if (!cfg.token.empty()) {
             auto urls = payload.addArr("urls");
             for (const auto& u : shareUrls) urls.push(u);

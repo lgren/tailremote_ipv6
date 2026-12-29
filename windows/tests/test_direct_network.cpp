@@ -64,6 +64,16 @@ int main() {
     CHECK(!isValidDirectPassword("has space"));
     CHECK(!isValidDirectPassword("slash/no"));
     CHECK(!isValidDirectPassword(std::string(65, 'a')));
+    CHECK(isValidDirectCustomAddress("192.168.1.10"));
+    CHECK(isValidDirectCustomAddress("240e:39c:3f:6a10::31"));
+    CHECK(isValidDirectCustomAddress("[240e:39c:3f:6a10::31]"));
+    CHECK(isValidDirectCustomAddress("remote.example.com"));
+    CHECK(isValidDirectCustomAddress("my-host"));
+    CHECK(!isValidDirectCustomAddress(""));
+    CHECK(!isValidDirectCustomAddress("http://example.com"));
+    CHECK(!isValidDirectCustomAddress("bad/name"));
+    CHECK(!isValidDirectCustomAddress("has space"));
+    CHECK(!isValidDirectCustomAddress("bad..name"));
 
     DirectInterface wlan{"WLAN", "192.168.1.20", "LAN \xC2\xB7 192.168.1.20"};
     DirectInterface llEth{"Ethernet", "169.254.10.20", "Ethernet \xC2\xB7 169.254.10.20"};
@@ -455,6 +465,10 @@ int main() {
         auto passwordDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":true,"port":7444,"token":"A3K9M7","password":"my-pass"}})");
         auto passwordCfg = parseDirectConfig(passwordDoc.root(), true);
         CHECK(passwordCfg.password == "my-pass");
+        CHECK(passwordCfg.customAddress.empty());
+
+        auto customDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":true,"port":7444,"token":"A3K9M7","customAddress":"remote.example.com"}})");
+        CHECK(parseDirectConfig(customDoc.root(), true).customAddress == "remote.example.com");
 
         // IPv6 is default-off in status and gets filtered out until enabled.
         DirectConfig statusOff;

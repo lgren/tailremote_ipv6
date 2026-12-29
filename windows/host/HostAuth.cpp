@@ -229,26 +229,32 @@ bool checkBodyLimit(const Req& r, Res& res) {
 
 enum class DirectAuthResult { Wrong, Ok, RateLimited };
 
-DirectAuthResult attemptDirectTokenAuth(std::mutex& mutex, const DirectConfig& directCfg,
-                                        AuthFailures& authFailures, const std::string& peer,
-                                        const std::string& candidate, int& retryAfterOut,
-                                        std::string& matchedTokenOut) {
+DirectAuthResult attemptDirectCredentialAuth(std::mutex& mutex, const DirectConfig& directCfg,
+                                             AuthFailures& authFailures, const std::string& peer,
+                                             const std::string& candidate, bool allowToken, bool allowPassword,
+                                             int& retryAfterOut, std::string& matchedTokenOut) {
     const auto now = Clock::now();
     std::lock_guard lock(mutex);
     retryAfterOut = rateLimitRetryAfterLocked(authFailures, peer, now);
     if (retryAfterOut > 0) return DirectAuthResult::RateLimited;
-    if (directTokenMatches(candidate, directCfg.token)) {
+    const bool tokenOk = allowToken && directTokenMatches(candidate, directCfg.token);
+    const bool passwordOk = allowPassword && !directCfg.password.empty() &&
+                            constantTimeEqual(candidate, directCfg.password);
+    if (tokenOk || passwordOk) {
         clearAuthFailuresLocked(authFailures, peer);
-        matchedTokenOut = directCfg.token;
-        return DirectAuthResult::Ok;
-    }
-    if (!directCfg.password.empty() && constantTimeEqual(candidate, directCfg.password)) {
-        clearAuthFailuresLocked(authFailures, peer);
-        matchedTokenOut = directCfg.password;
+        matchedTokenOut = tokenOk ? directCfg.token : directCfg.password;
         return DirectAuthResult::Ok;
     }
     recordAuthFailureLocked(authFailures, peer, now);
     return DirectAuthResult::Wrong;
+}
+
+DirectAuthResult attemptDirectTokenAuth(std::mutex& mutex, const DirectConfig& directCfg,
+                                        AuthFailures& authFailures, const std::string& peer,
+                                        const std::string& candidate, int& retryAfterOut,
+                                        std::string& matchedTokenOut) {
+    return attemptDirectCredentialAuth(mutex, directCfg, authFailures, peer, candidate, true, true,
+                                       retryAfterOut, matchedTokenOut);
 }
 } // namespace
 
@@ -311,13 +317,15 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
         const std::string origin = "http://" + host;
         const std::string peer = directPeerIP(r);
 
-        if (r.method == "GET" && (r.path.starts_with("/T/") || r.path.starts_with("/t/"))) {
+        const bool isPasswordPath = r.path.starts_with("/p/");
+        if (r.method == "GET" && (r.path.starts_with("/T/") || r.path.starts_with("/t/") || isPasswordPath)) {
             const std::string pathToken = r.path.substr(3);
             if (!pathToken.empty() && pathToken.find('/') == std::string::npos) {
                 int retryAfter = 0;
                 std::string matchedToken;
-                const auto outcome =
-                    attemptDirectTokenAuth(mutex, directCfg, authFailures, peer, pathToken, retryAfter, matchedToken);
+                const auto outcome = attemptDirectCredentialAuth(
+                    mutex, directCfg, authFailures, peer, pathToken, !isPasswordPath, isPasswordPath,
+                    retryAfter, matchedToken);
                 if (outcome == DirectAuthResult::RateLimited) {
                     replyAuthError(res, "Too many failed attempts. Try again in a minute.", 429, retryAfter);
                     return http::Server::HandlerResponse::Handled;

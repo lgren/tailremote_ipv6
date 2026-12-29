@@ -26,7 +26,8 @@ float currentCardH = 124.0f, targetCardH = 124.0f;
 float toggleAnim = 0.0f;
 bool userResized = false;
 LARGE_INTEGER animLastQpc{}, animQpcFreq{};
-bool tsCopied = false, directCopied = false, tsAiCopied = false, dirAiCopied = false, directCodeCopied = false;
+bool tsCopied = false, directCopied = false, tsAiCopied = false, dirAiCopied = false, directCodeCopied = false,
+     directPasswordCopied = false;
 bool hasFetched = false;
 std::optional<bool> pending;
 bool discovering = false, stalePeers = false;
@@ -47,7 +48,7 @@ std::optional<QrCode> qr;
 static std::vector<int> focusOrder() {
     std::vector<int> order{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole, TsGetTailscale,
                            TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirIpv6Toggle, DirAddrCombo, DirCopyBtn,
-                           DirCopyCodeBtn, DirResetBtn};
+                           DirCopyCodeBtn, DirCopyPasswordBtn, DirResetBtn};
     for (int id = FirstPeer; id < int(controls.size()); ++id) order.push_back(id);
     order.insert(order.end(), {FooterVersion, RemoteUnlock, Login});
     return order;
@@ -106,7 +107,8 @@ void openTroubleshootingDocs() {
 
 static int hitControl(POINT pt) {
     for (int id = QR; id < int(controls.size()); ++id) {
-        if (id == QR || id == DirQrBtn || id == DirPasswordField || (id >= StatusLabel && id < FirstPeer)) continue;
+        if (id == QR || id == DirQrBtn || id == DirPasswordField || id == DirCustomAddrField ||
+            (id >= StatusLabel && id < FirstPeer)) continue;
         const auto &c = controls[id];
         if (!c.visible || !PtInRect(&c.rect, pt)) continue;
         if (c.scrollable && (pt.y < px(kHeaderH) || pt.y >= px(height - kFooterH))) continue;
@@ -150,6 +152,16 @@ static LRESULT onCreate(HWND w) {
                      (LPARAM)L"自定义密码（回车保存，留空清除）");
         SendMessageW(dialogs.directPasswordEdit, EM_SETLIMITTEXT, 64, 0);
         ShowWindow(dialogs.directPasswordEdit, SW_HIDE);
+    }
+    dialogs.directCustomEdit = CreateWindowExW(0, L"EDIT", L"",
+                                               WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 1, 1, w,
+                                               (HMENU)(INT_PTR)202, GetModuleHandleW(nullptr), nullptr);
+    if (dialogs.directCustomEdit) {
+        SetWindowSubclass(dialogs.directCustomEdit, customAddressEditProc, 3, 0);
+        SendMessageW(dialogs.directCustomEdit, EM_SETCUEBANNER, TRUE,
+                     (LPARAM)L"自定义 IP / 域名（回车保存，留空清除）");
+        SendMessageW(dialogs.directCustomEdit, EM_SETLIMITTEXT, 253, 0);
+        ShowWindow(dialogs.directCustomEdit, SW_HIDE);
     }
     fonts();
     model.remoteUnlock = serviceInstalled();
@@ -252,7 +264,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_CREATE:
         return onCreate(w);
     case WM_CTLCOLOREDIT:
-        if ((HWND)b == dialogs.directPasswordEdit) {
+        if ((HWND)b == dialogs.directPasswordEdit || (HWND)b == dialogs.directCustomEdit) {
             SetBkColor((HDC)a, theme.fieldBg);
             SetTextColor((HDC)a, theme.ink);
             return (LRESULT)theme.fieldBrush;
