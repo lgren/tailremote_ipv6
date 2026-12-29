@@ -313,6 +313,16 @@ class HTTPContract(unittest.TestCase):
         self.direct(enabled=False)
         with self.assertRaises(OSError): socket.create_connection(('127.0.0.1',q),timeout=1)
         self.assertEqual(self.request()[0],200)
+    def test_direct_ipv6_toggle_rebind_same_port(self):
+        p, token = self.enable()
+        cfg = self.direct(p, ipv6=True)
+        self.assertTrue(cfg['ipv6'])
+        self.wait(lambda: self.request(port=p)[0] == 200)
+        self.assertEqual(self.request('/api/status', headers={'Cookie':'tr_direct='+token}, port=p)[0], 200)
+        cfg = self.direct(p, ipv6=False)
+        self.assertFalse(cfg['ipv6'])
+        self.wait(lambda: self.request(port=p)[0] == 200)
+        self.assertEqual(self.request('/api/status', headers={'Cookie':'tr_direct='+token}, port=p)[0], 200)
     def test_api_body_limits(self):
         # /api/settings is forbidden in test mode after body parsing; no settings are written.
         for path,limit,accepted in [('/api/settings',512*1024,403),('/api/clipboard',4*1024*1024,400)]:

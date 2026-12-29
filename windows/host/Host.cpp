@@ -358,9 +358,11 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             return directFirewallSynced || !persist;
         }
         bool currentIpv6 = false;
+        DirectConfig previousCfg;
         {
             std::lock_guard lock(mutex);
             currentIpv6 = directCfg.ipv6;
+            previousCfg = directCfg;
         }
         if (directServer && boundDirectPort == next.port && currentIpv6 == next.ipv6) {
             if (persist && !saveDirectConfig(next, applyErr)) return false;
@@ -383,6 +385,14 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             syncMdnsLocked();
             return directFirewallSynced || !persist;
         }
+        // Toggling IPv6 keeps the same port, so the old wildcard listener must be stopped
+        // before binding the new address family (SO_EXCLUSIVEADDRUSE conflicts otherwise).
+        const bool samePortRebind = directServer && boundDirectPort == next.port && currentIpv6 != next.ipv6;
+        auto restorePrevious = [&] {
+            if (!samePortRebind) return;
+            std::string ignored;
+            applyDirectConfigLocked(previousCfg, false, &ignored, nullptr);
+        };
 
         auto srv = std::make_unique<http::Server>();
         if (!srv->wsaOk()) {
@@ -395,12 +405,20 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         registerDirectAuth(*srv, state);
         registerCommonRoutes(*srv, true, state);
 
+        if (samePortRebind) {
+            if (directServer) directServer->stop();
+            if (directThread.joinable()) directThread.join();
+            directServer.reset();
+            boundDirectPort = 0;
+        }
+
         // IPv6 enabled: dual-stack wildcard (IPv6 + IPv4); default: IPv4 wildcard; loopback for local HTTP tests.
         const char* primaryBind = options ? "127.0.0.1" : (next.ipv6 ? "::" : "0.0.0.0");
         bool bound = srv->bind_to_port(primaryBind, next.port);
         if (!bound && !options && next.ipv6) bound = srv->bind_to_port("0.0.0.0", next.port);
         if (!bound) {
             std::string err = "Could not bind Direct Network port " + std::to_string(next.port);
+            restorePrevious();
             if (applyErr) *applyErr = err;
             std::lock_guard lock(mutex);
             directError = err;
@@ -409,6 +427,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         // Persist configuration before stopping the previous listener.
         if (persist && !saveDirectConfig(next, applyErr)) {
             srv->stop();
+            restorePrevious();
             return false;
         }
         if (directServer) directServer->stop();

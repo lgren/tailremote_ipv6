@@ -111,7 +111,14 @@ inline tv::JsonDoc request(const tv::http::Connection &connection, const wchar_t
     opts.maxBytes = 2 * 1024 * 1024;
     auto resp = connection.send(opts);
     if (!resp.transportOk) return fail("host unavailable");
-    if (resp.status != 200) return fail("host request failed");
+    if (resp.status != 200) {
+        if (errOut) {
+            auto errDoc = tv::JsonDoc::parse(resp.body);
+            std::string msg = (errDoc && errDoc.root().isObject()) ? errDoc.root().str("error") : "";
+            *errOut = msg.empty() ? "host request failed" : std::move(msg);
+        }
+        return {};
+    }
     if (resp.truncated) return fail("invalid response");
     auto doc = tv::JsonDoc::parse(resp.body);
     if (!doc) return fail("invalid response");
