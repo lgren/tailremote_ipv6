@@ -1,280 +1,123 @@
-<div align="center">
+# TailRemote IPv6 分支（lgren/tailremote_ipv6）
 
-<br />
+基于原版 [TailRemote](https://github.com/LewisOrton/tailremote) **v2.5.1** 的个人分支，主要增加了 **Direct Network（LAN / VPN）的 IPv6 支持**、**自定义访问密码 / 自定义地址**，并把 Windows 更新清单改为从本仓库读取。
 
-<img src="docs/assets/logo.png" width="88" height="88" alt="TailRemote" />
+- 本仓库：<https://github.com/lgren/tailremote_ipv6>
+- 原版项目：<https://github.com/LewisOrton/tailremote>
+- 当前版本：**`2.5.1-ipv6`**
 
-# TailRemote
-
-**The fastest remote desktop. 0.5 MB native host (macOS · Windows · Linux) over Tailscale & LAN.**
-
-**[Native Apps: iPad, Android, Desktop & Steam Deck (via Steam) · Join TestFlight →](https://tailremote.com/apps)**
-
-**[Website](https://tailremote.com)** &nbsp;·&nbsp; **[Docs](https://tailremote.com/docs)** &nbsp;·&nbsp; **[#1 Benchmark](https://tailremote.com/blog/fastest-remote-desktop-benchmark)** &nbsp;·&nbsp; **[Mac Benchmark](https://tailremote.com/blog/best-remote-desktop-for-mac-benchmark)** &nbsp;·&nbsp; **[Support](https://buymeacoffee.com/lewisorton)**
-
-<sub>
-<b>English</b> ·
-<a href="docs/i18n/README.zh-CN.md">简体中文</a> ·
-<a href="docs/i18n/README.zh-TW.md">繁體中文</a> ·
-<a href="docs/i18n/README.ja.md">日本語</a> ·
-<a href="docs/i18n/README.ko.md">한국어</a> ·
-<a href="docs/i18n/README.de.md">Deutsch</a> ·
-<a href="docs/i18n/README.fr.md">Français</a> ·
-<a href="docs/i18n/README.es.md">Español</a> ·
-<a href="docs/i18n/README.pt.md">Português</a>
-</sub>
-
-<br /><br />
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg" />
-  <img src="docs/assets/hero-dark.svg" width="900" alt="TailRemote: under-0.5 MB native macOS, Windows, and Linux (Wayland) remote desktop host streaming 120fps hardware HEVC via P2P WebRTC to any browser over Tailscale or LAN" />
-</picture>
-
-</div>
-
-<br />
-
-> Every modern browser already decodes hardware HEVC over WebRTC. Your devices already share an encrypted WireGuard tunnel. Yet remote desktop software still demands 100 MB Electron clients, cloud accounts, and third-party relays.
->
-> **TailRemote is the missing 0.5 MB native host.** Install it on macOS, Windows, or Linux (Wayland), open a link or scan a QR code on any desktop, iPad, or phone, and your screen is right there - at up to 120fps, peer-to-peer.
-
-<br />
-
-## Real-World Benchmark
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-apps-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-apps-light.svg" />
-  <img src="docs/assets/bench-apps-dark.svg" width="900" alt="TailRemote 9-App Benchmark (240 ms RTT)" />
-</picture>
-
-<sub>**[▶ 4K60 Video](https://www.youtube.com/watch?v=Bq3B-bukrRM)** · **[Full Report](https://tailremote.com/blog/fastest-remote-desktop-benchmark)** · **[Mac Benchmark](https://tailremote.com/blog/best-remote-desktop-for-mac-benchmark)** · **[Benchmark Repo](https://github.com/LewisOrton/remote-desktop-benchmark)**</sub>
-</div>
-
-<br />
-
-## Quick Start
-
-Ask your agent to install it:
-
-```text
-Read https://tailremote.com/SKILL.md and install TailRemote on this machine
-```
-
-Or, if you prefer the traditional way:
-
-| Platform | Download |
-| :--- | :--- |
-| **macOS** · 14.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0.51 MB) · [R2 Mirror](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |
-| **Windows** · 10 / 11 (x64) | [TailRemote-windows-x64-setup.exe](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64-setup.exe) (0.53 MB) · [Portable .zip](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64.zip) · [R2 Mirror](https://dl.tailremote.com/releases/latest/TailRemote-windows-x64-setup.exe) |
-| **Linux** · Wayland ([Support Matrix](linux/README.md)) | [Arch `.pkg.tar.zst` & Ubuntu/Debian `.deb`](https://github.com/LewisOrton/tailremote/releases/latest) (~0.33 MB) |
-
-1. **Install the host** on the machine you want to control - on macOS, drag **TailRemote.app** to `/Applications` and grant **Screen Recording** & **Accessibility**; on Windows, run the single-file installer (see [windows/README.md](windows/README.md)); on Linux (Wayland), install the `.pkg.tar.zst` or `.deb` package and enable `tailremote-host.service` (see [linux/README.md](linux/README.md) for the full support matrix).
-2. **Enable HTTPS Certificates** in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) - or switch TailRemote to **LAN / VPN** mode for local networks, Headscale, NetBird, ZeroTier, or custom WireGuard.
-3. **Connect** by opening `https://<your-machine>.ts.net:7443` in any browser or scanning the QR code in TailRemote - no TailRemote viewer app needed (in Tailscale mode, your viewing device needs tailnet access; in LAN / VPN mode, open directly).
-
-> **Restrictive Tailscale grants / firewalls:** the web UI uses `tcp:7443`, while WebRTC media uses ephemeral peer-to-peer UDP (`udp:*`). Allow both from viewer to host so ICE does not stall at `checking`.
-
-<br />
-
-## How It Compares
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/compare-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/compare-light.svg" />
-  <img src="docs/assets/compare-dark.svg" width="800" alt="TailRemote feature comparison matrix against TeamViewer, RustDesk, Parsec, and Moonlight + Sunshine: 0.5 MB native host, any browser viewer without an app, no vendor account or paywall, 120fps hardware HEVC, built-in virtual display and screen match, remote unlock, agent-friendly CLI and SKILL.md, Linux Wayland host, and 3-OS HDR10" />
-</picture>
-</div>
-
-<details>
-<summary>View full text comparison table</summary>
-
-| | **TailRemote** | TeamViewer | RustDesk | Parsec | Moonlight + Sunshine |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Browser viewer (no viewer app)** | **Any browser** | Paid / account | Pro / preview | Chromium (Windows hosts) | No |
-| **Host size** | **~0.5 MB** (macOS / Win / Linux) | 65–200 MB | 26–89 MB | 50–120 MB installed (3–5 MB downloader) | 10–43 MB (Sunshine) |
-| **No account / paywall** | **Yes** (AGPL-3.0, P2P) | Paid / popups | **Yes** (self-host) | Account / Warp paid | **Yes** |
-| **120fps hardware HEVC** | **Yes** | No (60fps max) | **Yes** | **Yes** | **Yes** |
-| **Virtual display + Match** | **Yes** (macOS / Win / Linux) | Paid / limited | Windows only | Windows (extras paid) | External VDD |
-| **Remote unlock (Lock / UAC)** | **Yes** | **Yes** | **Yes** | **Yes** | **Yes** |
-| **Agent-friendly** | **Yes** (CLI + `SKILL.md`) | No | No | No | No |
-| **Linux host** | **Yes** (Wayland · [matrix](linux/README.md)) | **Yes** | **Yes** | Client only | **Yes** |
-| **HDR10 streaming** | **Yes** | No | No | No | **Yes** |
-| **Ad-hoc support (no VPN)** | No | **Yes** | **Yes** | Account | No |
-| **4:4:4 chroma** | Planned | No | **Yes** | Paid (Warp) | **Yes** |
-| **Gamepad** | Planned | No | No | **Yes** | **Yes** |
-
-</details>
-
-<br />
-
-## Under the Hood
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/arch-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/arch-light.svg" />
-  <img src="docs/assets/arch-dark.svg" width="900" alt="TailRemote zero-relay P2P architecture: any browser connects directly to the macOS, Windows, or Linux host via WebRTC DTLS/SRTP over Tailscale WireGuard or LAN with no cloud server" />
-</picture>
-<br /><br />
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stack-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/stack-light.svg" />
-  <img src="docs/assets/stack-dark.svg" width="900" alt="TailRemote zero-framework native stack: ScreenCaptureKit, DXGI, and Wayland/PipeWire capture; VideoToolbox, NVENC/AMF/QSV, and VA-API HEVC encoding; and custom TailRTC without Electron or Qt" />
-</picture>
-<br /><br />
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://tailremote.com/api/size-history.svg?theme=dark" />
-  <source media="(prefers-color-scheme: light)" srcset="https://tailremote.com/api/size-history.svg?theme=light" />
-  <img src="https://tailremote.com/api/size-history.svg?theme=dark" width="900" alt="TailRemote release binary size history chart: signed macOS .dmg, Windows setup.exe, and Linux packages tracked against the 500 KB ceiling across releases" />
-</picture>
-</div>
-
-<br />
-
-- **Custom pure-C WebRTC engine (`TailRTC`)** - Replaces Google's multi-megabyte `libwebrtc` with a small C11 stack ([`tailrtc/`](tailrtc/README.md)) supporting hardware HEVC/H.264 video (`VideoToolbox`, NVENC, AMF, QuickSync, VA-API), Opus audio (Apple `AudioToolbox` on macOS, in-tree `TailOpus` on Windows & Linux), congestion control, and data channels. Brings the signed macOS `.dmg` down to **`0.51 MB`**.
-- **Zero-framework native hosts** - Written directly against OS APIs: pure AppKit and `Network.framework` on macOS, pure Win32/Direct2D and Winsock2 on Windows (`0.53 MB` installer), and pure C11 Wayland Hub UI, PipeWire audio, Wayland/portal capture & input, clipboard, automatic display wake & sleep inhibit, and Wake-on-LAN on Linux ([linux/README.md](linux/README.md)). No WebView, no FFmpeg, and no bundled runtime DLLs.
-- **Built for desktop and touch** - Opens as a frameless desktop app window on macOS and Windows, or a native Wayland Hub UI on Linux; on phones and tablets, adds a smooth local cursor, floating touch controls with one-handed hold-and-slide drag, OS-aware modifier keys (`⌘ ⌃ ⌥ ⇧` / `Ctrl Win Alt`), **`Maxxing`** / **`Data Saver`** stream modes, and drag-and-drop file transfer (**Downloads**, **Desktop**, **Clipboard**).
-- **Virtual displays & remote unlock** - Creates native HiDPI virtual displays on headless Macs, offers a 1-click signed virtual display driver on Windows, supports native virtual displays on Linux (Hyprland, Sway, GNOME, and KDE Plasma 6), and includes an optional local background helper so you can unlock the Lock Screen (Ctrl+Alt+Del), answer UAC prompts, and control elevated apps like Task Manager remotely.
-- **Built for real-world edge cases** - Bidirectional clipboard and streaming drag-and-drop file transfer directly over P2P with no cloud relay, mixed-DPI multi-monitor coordinate mapping, full CJK IME and cross-OS modifier/keymap support, automatic software H.264 fallback on legacy or GPU-less hosts, and TWCC congestion adaptation with automatic reconnection on lossy Wi-Fi and cellular networks.
-
-### `TailRTC` vs. Google `libwebrtc` Benchmark
-
-Measured on Apple M3 Pro (`macOS 27.2`, `swift test -c release`, commit `55cca6c`) on a high-entropy modern desktop workload (`1440p120 HEVC`, `4K60 HEVC`, and impaired `1440p60`), driving both Google `libwebrtc` and `TailRTC` into the same black-box `libwebrtc` receiver through a seeded UDP network-impairment proxy (full details in [tailrtc/README.md](tailrtc/README.md)):
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-tailrtc-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-tailrtc-light.svg" />
-  <img src="docs/assets/bench-tailrtc-dark.svg" width="900" alt="TailRTC vs. Google libwebrtc Release benchmark on Apple M3 Pro: -87% 1440p120 HEVC steady p99 latency (11.7 vs 87.3 ms, 120.3 fps, 0 drops), -84% 4K60 HEVC full p99 (23.9 vs 151.2 ms, 60.0 fps, 0 drops), -92% congestion step p95 latency (126 vs 1,723 ms), 8.2x FPS under 3% loss + 80 ms RTT, and -96% binary footprint (0.49 MB vs 12.1 MiB)" />
-</picture>
-</div>
-
-<details>
-<summary>View exact TailRTC vs. libwebrtc benchmark numbers</summary>
-
-| Workload (Apple M3 Pro, Release) | TailRTC | Google libwebrtc M158 | Delta |
-| --- | ---: | ---: | ---: |
-| 1440p120 HEVC · Steady p99 (120.3 fps, 0 vs 20 drops) | **11.7 ms** | 87.3 ms | **-87%** |
-| 1440p120 HEVC · Full p99 (351/351 vs 341/361 decoded) | **33.4 ms** | 159.8 ms | **-79%** |
-| 4K60 HEVC · Full p99 (60.0 fps, 0 vs 11 drops) | **23.9 ms** | 151.2 ms | **-84%** |
-| 1440p60 Step 20→4→15 Mbps · p95 (139 vs 2,930 drops) | **126 ms** | 1,723 ms | **-92%** |
-| 1440p60 · 3% Loss + 80 ms RTT (0 queue drops) | **39.6 fps** | 4.8 fps | **8.2×** |
-| 79.8 KiB DataChannel Ordered Delivery (SCTP) | **24.9 ms** | 27.0 ms | **-8%** |
-| Binary Footprint (compressed signed `.dmg` vs uncompressed arm64 `WebRTC.framework`) | **0.49 MB** | 12.1 MiB | **-96%** |
-
-</details>
-
-### `TailHTTP` Benchmark (macOS, Windows & Linux)
-
-All three hosts replace third-party HTTP libraries (`FlyingFox 0.27.1` on macOS, `cpp-httplib 0.20.1` on Windows, and `GNU libmicrohttpd 1.0.11` on Linux) with purpose-built RFC 9112 HTTP/1.1 servers (`TailHTTP`, zero external HTTP dependencies) verified against black-box contract tests:
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-tailhttp-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-tailhttp-light.svg" />
-  <img src="docs/assets/bench-tailhttp-dark.svg" width="900" alt="TailHTTP 3-OS loopback benchmark: macOS vs FlyingFox 0.27.1 (1,901 MiB/s download, 4.25x faster chunked upload, -97% peak RAM), Windows vs cpp-httplib 0.20.1 (715 MiB/s download, 6.46x faster concurrent API, -89% peak RAM), and Linux vs GNU libmicrohttpd 1.0.11 (3,750 MiB/s download, 325.6k req/s 32-client keep-alive, -57% peak RAM, -90% binary size)" />
-</picture>
-</div>
-
-<details>
-<summary>View exact TailHTTP loopback benchmark numbers (macOS · Windows · Linux)</summary>
-
-| Platform & Baseline | Metric | TailHTTP | Baseline | Delta |
-| --- | --- | ---: | ---: | ---: |
-| **macOS** (M3 Pro, vs. FlyingFox 0.27.1) | 256 MiB Download | **1,901 MiB/s** | 1,163 MiB/s | **1.63×** |
-| **macOS** | 256 MiB Upload | **1,025 MiB/s** | 528 MiB/s | **1.94×** |
-| **macOS** | 64 MiB Chunked Upload | **513 MiB/s** | 121 MiB/s | **4.25×** |
-| **macOS** | 256 MiB Peak RAM | **8.3 MiB** | 267.8 MiB | **-97%** |
-| **macOS** | Stripped Binary | **1.47 MiB** | 2.28 MiB | **-35%** |
-| **Windows** (i9-14900K, vs. cpp-httplib 0.20.1) | 256 MiB Download | **715 MiB/s** | 388 MiB/s | **1.84×** |
-| **Windows** | 256 MiB Upload | **697 MiB/s** | 568 MiB/s | **1.23×** |
-| **Windows** | Concurrent API + 256 MiB | **10.2k req/s** | 1.57k req/s | **6.46×** |
-| **Windows** | 256 MiB Peak RAM | **30.8 MiB** | 283.4 MiB | **-89%** |
-| **Windows** | 32-Client Keep-Alive | **16.8k req/s** | 14.7k req/s | **+15%** |
-| **Linux** (Ryzen 5 4600H, vs. libmicrohttpd 1.0.11) | 256 MiB Download | **3,750 MiB/s** | 3,281 MiB/s | **+14%** |
-| **Linux** | 256 MiB Upload | **2,929 MiB/s** | 2,561 MiB/s | **+14%** |
-| **Linux** | 64 MiB Chunked Upload | **2,189 MiB/s** | 1,791 MiB/s | **+22%** |
-| **Linux** | Concurrent API + 256 MiB | **216.9k req/s** | 181.7k req/s | **+19%** |
-| **Linux** | 32-Client Keep-Alive (p99 0.35 vs 0.43 ms) | **325.6k req/s** | 277.7k req/s | **+17%** |
-| **Linux** | 256 MiB Peak RAM | **2.62 MiB** | 6.14 MiB | **-57%** |
-| **Linux** | Stripped Binary | **26.4 KiB** | 260.2 KiB | **-90%** |
-
-</details>
-
-<br />
-
-## CLI & AI Agents
-
-macOS, Windows, and Linux ship a clean `tailremote` CLI with plain-text output for humans and AI agents (see [SKILL.md](SKILL.md)):
-
-```sh
-tailremote start                                           # Start host silently & print URL (Linux: tailremote up)
-tailremote status                                          # URL, displays, permissions, active sessions & peers
-tailremote wake <peer|mac>                                 # Wake a sleeping peer over LAN or Tailnet relay (macOS / Windows)
-tailremote display add --width 1920 --height 1080 --hidpi  # Create a 2x HiDPI virtual display (macOS)
-tailremote stop                                            # Stop host (Linux: systemctl --user stop tailremote-host.service)
-```
-
-<details>
-<summary><b>Build from source &amp; development</b></summary>
-
-<br />
-
-```sh
-# macOS (Swift 5.10+ / Xcode Command Line Tools)
-./macos/install.sh
-open ~/Applications/TailRemote.app
-
-# Windows (CMake 3.24+ / Visual Studio 2022 Build Tools)
-.\windows\build.ps1 -Architecture x64
-
-# Linux (CMake + Ninja + Wayland + PipeWire + OpenSSL)
-cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build linux/build
-```
-
-See **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** for Apple notarization (`macos/release.sh`), benchmark harness, and E2E test instructions.
-
-</details>
-
-<br />
-
-## Philosophy
-
-TailRemote is an **opinionated, open-source** (not open-contribution) project maintained clean-room, so external pull requests and suggested code patches or implementations are not needed or accepted (PRs are closed automatically). What genuinely helps is opening an [Issue](https://github.com/LewisOrton/tailremote/issues) with clear bug reports and reproduction steps, test cases, real-world diagnostics (including `tailremote status`), or feature and design directions.
-
-<br />
-
-## Star History
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://tailremote.com/api/stars.svg?theme=dark" />
-  <source media="(prefers-color-scheme: light)" srcset="https://tailremote.com/api/stars.svg?theme=light" />
-  <img src="https://tailremote.com/api/stars.svg?theme=dark" width="900" alt="TailRemote GitHub Star History chart" />
-</picture>
-</div>
-
-<br />
-
-## Support
-
-If TailRemote replaced a paid remote desktop subscription or saved you a headache, consider supporting ongoing development:
-
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20TailRemote-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=000000)](https://buymeacoffee.com/lewisorton)
+> 原版是一款 0.5 MB 级的原生远程桌面被控端（macOS / Windows / Linux），通过 Tailscale 或 LAN 直连，用任意浏览器作为查看端，P2P WebRTC 串流 120fps 硬件 HEVC。本分支只在其基础上做增量改造，核心架构、协议与绝大部分功能仍来自原版。
 
 ---
 
-<div align="center">
+## 相比原版改了些什么
 
-<sub>
-Licensed under <a href="LICENSE">AGPL-3.0</a> · <a href="SECURITY.md">Security</a> · <a href="THIRD_PARTY_LICENSES.md">Third-Party Licenses</a> · Not affiliated with Tailscale Inc.<br />
-Built by <a href="https://lewiso.com/about">Lewis Orton</a> · <a href="https://x.com/mumblinglewis">X (@mumblinglewis)</a> · <a href="https://buymeacoffee.com/lewisorton">Support</a>
-</sub>
+### 1. Direct Network 支持 IPv6（Windows / Linux / macOS）
 
-</div>
+- Direct Network 的 HTTP 服务由 IPv4 单栈改为**双栈监听**（`::`，同时接受 IPv4 / IPv6；系统不支持 IPv6 时回退到 `0.0.0.0`）
+- 枚举并展示全局单播 / ULA IPv6 地址，自动排除回环、链路本地 `fe80::/10`、多播、IPv4-mapped 等地址
+- 分享链接、二维码、地址列表对 IPv6 自动加方括号，例如：
+  `http://[240e:39c:3f:6a10::31]:7444/t/<访问码>`
+- 双栈监听收到的 IPv4-mapped 对端地址归一化为普通 IPv4，不影响原有 IPv4 逻辑
+- Windows 的 DNS-SD mDNS 支持发布 IPv6（AAAA 记录）
+- Linux 端新增本地 IPv6 地址收集，用于分享 URL、面板地址列表、CLI 和 WebRTC host 候选
+- macOS 端 DirectNetwork 枚举 / 解析 / URL 格式化支持 IPv6，mDNS 优先 IPv4、回退 IPv6
+
+### 2. Windows 面板新增 IPv6 开关（默认关闭）
+
+- 位置：面板 **LAN / VPN** 页，Direct Network 卡片内
+- 默认关闭：Direct 只监听 IPv4（`0.0.0.0`），状态、下拉框、分享链接、二维码、mDNS、WebRTC 候选都只包含 IPv4
+- 打开后：重新绑定双栈（`::`），展示并广告 IPv6 地址
+- 配置持久化到 `settings.json` 的 `directNetwork.ipv6`；`/api/direct` 接受 `{"ipv6": true/false}`，状态返回 `direct.ipv6`
+- 旧配置缺少该字段时默认关闭
+
+### 3. Windows Direct Network 的 ICE / 临时 IPv6 修复
+
+- 生成 WebRTC 应答时，除了 Host 头匹配的地址，还会广告本机所有网卡地址作为 ICE 候选（与 Linux 实现一致）
+- 原因：Windows 通配 UDP 套接字出站默认会选择**临时隐私 IPv6 源地址**，如果只广告稳定地址，浏览器收到的 STUN 回包源地址与探测候选不一致会被 ICE 丢弃，表现为 host 侧 `iceState=connected` 但一直停在“正在连接主机…”
+- 遵守 IPv6 开关：关闭时不追加 IPv6 候选；候选数量上限 16 个
+
+### 4. Windows 切换 IPv6 同端口重绑定修复
+
+- 修复打开/关闭 IPv6 开关时报 `Could not bind Direct Network port 7444` / 面板 `host request failed`
+- 同端口切换地址族时先停止旧监听器再绑定新地址；绑定失败会自动恢复旧监听器
+- 面板会显示服务端返回的具体错误文案，而不是笼统的 `host request failed`
+
+### 5. 访问码与自定义密码
+
+- 面板 Direct 卡片“复制链接”右侧新增普通按钮 **`复制 XXXXXX`**（XXXXXX 为当前访问码），点击只复制访问码
+- 新增自定义密码输入框（单独一行），支持字符：字母、数字以及 `- . _ ~ ! @ $ % ^ & * + = :`，长度 1–64，回车或失焦保存，留空清除
+- 两种凭证路径分离：
+  - 访问码：`http://<ip>:<端口>/t/<访问码>`（`/T/` 同样支持，二维码沿用）
+  - 自定义密码：`http://<ip>:<端口>/p/<密码>`
+- 访问码与自定义密码**同时有效**；`/?token=` 登录兼容两种凭证
+- **分享链接与二维码保持使用访问码**（设置自定义密码后不会替换成密码链接）
+- 点击刷新/轮换访问码时**不会清除自定义密码**
+- 密码输入框右侧新增 **“复制密码链接”** 按钮：
+  - 密码为空时按钮禁用
+  - 点击复制 `http://<当前选中地址>:<端口>/p/<密码>`（特殊字符做 URL 编码）
+  - 与“复制链接”按钮同样的链接图标、绿勾和光晕已复制动画
+
+### 6. 自定义 IP / 域名
+
+- IPv6 开关右侧新增输入框，可手动输入 IPv4、IPv6（可带/不带方括号）或域名，回车或失焦保存，留空清除
+- 输入内容会经过校验（拒绝协议头、路径、空格、非法域名字符等），非法时面板弹出服务端错误提示
+- 保存后会在接口下拉框中作为**第一项**展示：`自定义 · <地址>`，可选中它复制链接/显示二维码
+- 分享 URL 仍统一使用访问码 `/t/<访问码>`
+
+### 7. 面板 UI 细节
+
+- 收紧 IPv6 文字与开关之间的间距
+- 自定义密码输入框改为自绘圆角字段 + 嵌入无边框 EDIT，与下拉框风格一致
+- 修复首次打开面板时密码输入框不出现、需要点击“复制访问码”或刷新后才出现的问题
+- 布局调整为：
+  1. `IPv6` 开关 + 自定义 IP/域名输入框
+  2. 接口下拉框单独一行
+  3. `复制链接` / `复制 XXXXXX` / `刷新` 一行
+  4. 自定义密码输入框 + `复制密码链接` 一行
+
+### 8. Windows 更新清单改为本仓库
+
+- 仓库根目录新增 `latest.json`，当前版本 `2.5.1-ipv6`
+- Windows 更新检查地址改为：
+  `https://raw.githubusercontent.com/lgren/tailremote_ipv6/main/latest.json`
+- 不再提示升级到官方 2.5.1，也不会被官方安装包覆盖掉本分支的 IPv6 改动
+- Linux / macOS 的更新地址保持原版不变
+
+### 9. 版本号
+
+- Windows / Linux / macOS 默认版本与 `latest.json` 统一为 **`2.5.1-ipv6`**
+- Windows exe 的 `FileVersion` / `ProductVersion` 会显示 `2.5.1-ipv6`（面板、CLI `tailremote status`、安装器均能读到）
+- 产物名如：`TailRemote-2.5.1-ipv6-windows-x64-setup.exe`、`TailRemote-2.5.1-ipv6-windows-x64.zip`
+
+### 10. 测试与文档
+
+- Windows 单测增加 IPv6 地址过滤/URL/配置开关、密码校验、自定义地址校验等用例
+- Windows HTTP 契约测试增加：IPv6 同端口重绑定、自定义密码 `/p/` 与访问码 `/t/` 分离、轮换保留密码、自定义地址下拉首项等
+- Linux / macOS 对应测试补充 IPv6 URL / 解析 / 排除规则用例
+- 新增 [action使用.md](action使用.md)：推送、触发 GitHub Actions、查看结果、下载产物与网络/登录排查记录
+
+---
+
+## 使用提示
+
+1. 启动 `TailRemote.exe`，打开面板进入 **LAN / VPN** 页
+2. 打开 **IPv6** 开关后，下拉框会列出可用的 IPv6 / IPv4 地址；可在右侧输入框填写自定义 IP/域名
+3. `复制链接` 复制访问码链接：`http://<ip>:<端口>/t/<访问码>`
+4. 需要更易记的密码时，在自定义密码输入框填写密码并回车，随后可用：
+   `http://<ip>:<端口>/p/<密码>` 访问
+5. `复制密码链接` 复制当前选中地址对应的 `/p/<密码>` 链接
+6. 远程解锁（锁屏 / UAC）、虚拟显示器、文件传输、剪贴板等其余功能与原版一致
+
+> 注意：Direct Network 仍是明文 HTTP；需要 HTTPS 时请使用原版的 Tailscale Serve 模式，或自行在前面加 Caddy/nginx 做 TLS 终结。
+
+---
+
+## 致谢与原版
+
+- **原版项目**：[LewisOrton/tailremote](https://github.com/LewisOrton/tailremote)
+- **原版作者**：Lewis Orton（[个人主页](https://lewiso.com/about) · [X/Twitter](https://x.com/mumblinglewis)）
+- **原版官网与文档**：<https://tailremote.com> · <https://tailremote.com/docs>
+- 原版版权归 Lewis Orton 及原版贡献者所有；本分支仅做增量改造，感谢原版作者及所有贡献者开源的优秀作品。
+
+本仓库是**非官方个人分支**，与原版作者、Lewis Orton 及原版 TailRemote 项目**没有隶属、合作、赞助或背书关系**；`TailRemote` 名称及相关标识仅用于说明代码来源，相关权利归其权利人所有。本分支代码按 **AGPL-3.0** 许可证分发，详见 [LICENSE](LICENSE)；第三方组件说明见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。本项目与 Tailscale Inc. 无关。
