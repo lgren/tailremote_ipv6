@@ -147,23 +147,32 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         }
         std::string authority;
         bool directOn = false;
+        bool directIpv6 = false;
         {
             std::lock_guard lock(mutex);
             authority = net.authority;
             directOn = directCfg.enabled;
+            directIpv6 = directCfg.ipv6;
         }
         const bool hasDirect = directOn && directServer && boundDirectPort > 0;
         std::string hostIP;
         if (hasDirect) {
             auto ifaces = listDirectInterfaces();
-            /* Prefer IPv4 for mDNS A-record/peer compatibility; fall back to IPv6 (AAAA). */
+            /* Prefer IPv4 for mDNS A-record/peer compatibility; IPv6 only when enabled. */
             for (const auto& iface : ifaces) {
                 if (iface.address.find(':') == std::string::npos) {
                     hostIP = iface.address;
                     break;
                 }
             }
-            if (hostIP.empty() && !ifaces.empty()) hostIP = ifaces.front().address;
+            if (hostIP.empty() && directIpv6) {
+                for (const auto& iface : ifaces) {
+                    if (iface.address.find(':') != std::string::npos) {
+                        hostIP = iface.address;
+                        break;
+                    }
+                }
+            }
         }
         const std::string devId = settings::loadOrCreateDeviceId();
         if (!authority.empty() && hasDirect && !hostIP.empty()) {
@@ -348,7 +357,12 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             syncMdnsLocked();
             return directFirewallSynced || !persist;
         }
-        if (directServer && boundDirectPort == next.port) {
+        bool currentIpv6 = false;
+        {
+            std::lock_guard lock(mutex);
+            currentIpv6 = directCfg.ipv6;
+        }
+        if (directServer && boundDirectPort == next.port && currentIpv6 == next.ipv6) {
             if (persist && !saveDirectConfig(next, applyErr)) return false;
             directBindPending.store(false, std::memory_order_release);
             if (persist && !directFirewallSynced) {
@@ -381,9 +395,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         registerDirectAuth(*srv, state);
         registerCommonRoutes(*srv, true, state);
 
-        // Dual-stack wildcard (IPv6 + IPv4) in production; IPv4 loopback for local HTTP tests.
-        bool bound = srv->bind_to_port(options ? "127.0.0.1" : "::", next.port);
-        if (!bound && !options) bound = srv->bind_to_port("0.0.0.0", next.port);
+        // IPv6 enabled: dual-stack wildcard (IPv6 + IPv4); default: IPv4 wildcard; loopback for local HTTP tests.
+        const char* primaryBind = options ? "127.0.0.1" : (next.ipv6 ? "::" : "0.0.0.0");
+        bool bound = srv->bind_to_port(primaryBind, next.port);
+        if (!bound && !options && next.ipv6) bound = srv->bind_to_port("0.0.0.0", next.port);
         if (!bound) {
             std::string err = "Could not bind Direct Network port " + std::to_string(next.port);
             if (applyErr) *applyErr = err;
@@ -459,6 +474,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             DirectConfig next = prev;
             if (body["enabled"].isBool())
                 next.enabled = body.boolean("enabled");
+            if (body["ipv6"].isBool())
+                next.ipv6 = body.boolean("ipv6");
             if (auto pv = body["port"]; !pv.isNull()) {
                 if (!pv.isInt())
                     return replyError(res, "Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", 400);

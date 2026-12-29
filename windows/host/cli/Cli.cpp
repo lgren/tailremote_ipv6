@@ -245,8 +245,11 @@ int runDirect(const std::vector<std::string>& args) {
         if (cfg.enabled && !cfg.token.empty()) {
             auto ifaces = listDirectInterfaces();
             if (!ifaces.empty()) {
-                std::fputs("URLs:\n", stdout);
+                bool any = false;
                 for (const auto& iface : ifaces) {
+                    if (!cfg.ipv6 && iface.address.find(':') != std::string::npos) continue;
+                    if (!any) std::fputs("URLs:\n", stdout);
+                    any = true;
                     auto u = directShareURL(iface.address, cfg.port, cfg.token);
                     std::fprintf(stdout, "  - %s\n", u.c_str());
                 }

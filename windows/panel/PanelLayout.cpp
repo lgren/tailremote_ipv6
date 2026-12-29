@@ -177,7 +177,7 @@ float desiredCardHeight() {
         return (isTailscaleHttpsRequired() || isTailscaleUnexpectedError()) ? 114.0f : 72.0f;
     }
     if (model.directEnabled)
-        return model.directError.empty() ? 182.0f : 224.0f;
+        return model.directError.empty() ? 188.0f : 230.0f;
     return model.directError.empty() ? 72.0f : 114.0f;
 }
 
@@ -322,11 +322,13 @@ void layout() {
             std::max(116, width - 72));
         putScrollable(DirCopyAiBtn, 36, cardTop + 68, dirAiW, 30);
     }
-    putScrollable(DirAddrCombo, 36, cardTop + 88 + dirErrShift, std::min(220, width - 170), 28);
-    putScrollable(NoInterface, 36, cardTop + 92 + dirErrShift, std::min(260, width - 160), 20);
-    putScrollable(DirCopyBtn, 36, cardTop + 127 + dirErrShift, 116, 30);
-    putScrollable(DirResetBtn, 160, cardTop + 127 + dirErrShift, 34, 30);
-    putScrollable(DirQrBtn, width - 36 - 88, cardTop + 78 + dirErrShift, 88, 88);
+    const int dirComboW = std::min(220, width - 170);
+    putScrollable(DirIpv6Toggle, 36, cardTop + 66 + dirErrShift, dirComboW, 24);
+    putScrollable(DirAddrCombo, 36, cardTop + 94 + dirErrShift, dirComboW, 28);
+    putScrollable(NoInterface, 36, cardTop + 98 + dirErrShift, std::min(260, width - 160), 20);
+    putScrollable(DirCopyBtn, 36, cardTop + 133 + dirErrShift, 116, 30);
+    putScrollable(DirResetBtn, 160, cardTop + 133 + dirErrShift, 34, 30);
+    putScrollable(DirQrBtn, width - 36 - 88, cardTop + 84 + dirErrShift, 88, 88);
 
     layoutDevices();
 
@@ -377,6 +379,7 @@ struct RenderCache {
     bool dirActive = false;
     bool directError = false;
     bool directEnabled = false;
+    bool directIpv6 = false;
     bool errHint = false;
     bool httpsReq = false;
     bool tsNotInstalled = false;
@@ -550,6 +553,7 @@ void render(bool forceLayout) {
     showIfChanged(DirToggle, showDirect);
     showIfChanged(DirCopyAiBtn, showDirect && hasDirectErr);
     showIfChanged(DirPortPill, showDirect);
+    showIfChanged(DirIpv6Toggle, showExpanded);
     showIfChanged(DirAddrCombo, showExpanded && !model.directAddresses.empty());
     showIfChanged(NoInterface, showExpanded && model.directAddresses.empty());
     showIfChanged(DirCopyBtn, showExpanded);
@@ -559,6 +563,7 @@ void render(bool forceLayout) {
     enableIfChanged(DirToggle, model.reachable);
     enableIfChanged(DirCopyAiBtn, showDirect && hasDirectErr);
     enableIfChanged(DirPortPill, model.reachable);
+    enableIfChanged(DirIpv6Toggle, showExpanded && model.reachable);
     enableIfChanged(DirCopyBtn, showExpanded && !share.empty());
     enableIfChanged(DirResetBtn, showExpanded && model.reachable);
     enableIfChanged(DirQrBtn, showExpanded && directQr.has_value());
@@ -566,6 +571,10 @@ void render(bool forceLayout) {
     if (model.directEnabled != c.directEnabled) {
         c.directEnabled = model.directEnabled;
         invalidateControl(DirToggle);
+    }
+    if (model.directIpv6 != c.directIpv6) {
+        c.directIpv6 = model.directIpv6;
+        invalidateControl(DirIpv6Toggle);
     }
 
     const bool tsActive = !model.url.empty() && model.networkError.empty();

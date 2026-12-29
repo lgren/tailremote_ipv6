@@ -72,6 +72,7 @@ enum ID {
     TsCopyAiBtn = 32,
     DirCopyAiBtn = 33,
     TsGetTailscale = 34,
+    DirIpv6Toggle = 35,
     StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
     PeersTitle, EmptyLabel, FirstPeer
 };

@@ -52,6 +52,12 @@ static void drawControl(int id) {
                  selected ? ink : muted);
     } else if (id == DirToggle) {
         drawToggleSwitch(0.0f, 0.0f, float(bw), float(bh), toggleAnim, hot, enabled);
+    } else if (id == DirIpv6Toggle) {
+        const float swW = pxf(34.0f);
+        const float swH = float(bh) - pxf(4.0f);
+        drawText(L"IPv6", fmtRegular.Get(), 0.0f, 0.0f, std::max(0.0f, float(bw) - swW - pxf(8.0f)),
+                 float(bh), enabled ? ink : muted);
+        drawToggleSwitch(float(bw) - swW, pxf(2.0f), swW, swH, model.directIpv6 ? 1.0f : 0.0f, hot, enabled);
     } else if (id == DirPortPill) {
         auto text = controls[DirPortPill].text;
         auto *tf = fmtMono ? fmtMono.Get() : fmtSmall.Get();
@@ -618,8 +624,8 @@ void paint() {
         rt->PushAxisAlignedClip(D2D1::RectF(0, float(px(82)-scrollY), float(client.right),
                                             pxf(82 + cardH)-scrollY), D2D1_ANTIALIAS_MODE_ALIASED);
         for (int id : {HostLabel, HintLabel, Copy, QR, TsOpenConsole, TsGetTailscale, TsCopyAiBtn, DirectTitle, DirToggle,
-                       DirectSubtitle, DirCopyAiBtn, DirPortPill, DirAddrCombo, NoInterface, DirCopyBtn, DirResetBtn,
-                       DirQrBtn})
+                       DirectSubtitle, DirCopyAiBtn, DirPortPill, DirIpv6Toggle, DirAddrCombo, NoInterface, DirCopyBtn,
+                       DirResetBtn, DirQrBtn})
             drawControl(id);
         rt->PopAxisAlignedClip();
         drawControl(PeersTitle);

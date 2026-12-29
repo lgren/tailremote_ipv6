@@ -535,6 +535,7 @@ void activate(int id) {
     case DirCopyAiBtn: {
         if (!model.directError.empty()) {
             std::wstring st = L"enabled=" + std::wstring(model.directEnabled ? L"true" : L"false") +
+                              L", ipv6=" + std::wstring(model.directIpv6 ? L"true" : L"false") +
                               L", port=" + std::to_wstring(model.directPort) +
                               L", interfaces=" + std::to_wstring(model.directAddresses.size());
             copyAiPrompt(L"Direct Network (port " + std::to_wstring(model.directPort) + L")",
@@ -569,6 +570,15 @@ void activate(int id) {
     }
     case DirToggle: {
         toggleDirectOptimistic(!model.directEnabled);
+        return;
+    }
+    case DirIpv6Toggle: {
+        const bool next = !model.directIpv6;
+        model.directIpv6 = next;
+        auto doc = tv::MutJsonDoc::object();
+        doc.root().set("ipv6", next);
+        render();
+        sendDirectAction(doc.dump());
         return;
     }
     case DirPortPill: {

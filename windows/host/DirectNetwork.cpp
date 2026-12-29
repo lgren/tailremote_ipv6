@@ -227,7 +227,12 @@ bool constantTimeEqual(std::string_view a, std::string_view b) {
 DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
     DirectConfig cfg;
     auto sub = root["directNetwork"];
-    if (!sub.isObject() || !sub["enabled"].isBool()) {
+    if (!sub.isObject()) {
+        cfg.enabled = !tailscaleInstalled;
+        return cfg;
+    }
+    cfg.ipv6 = sub.boolean("ipv6", false);
+    if (!sub["enabled"].isBool()) {
         cfg.enabled = !tailscaleInstalled;
         return cfg;
     }
@@ -247,6 +252,7 @@ bool saveDirectConfig(const DirectConfig& cfg, std::string* err) {
     return settings::update([&](MutJsonVal root) {
         auto sub = root.addObj("directNetwork");
         sub.set("enabled", cfg.enabled)
+           .set("ipv6", cfg.ipv6)
            .set("port", cfg.port)
            .set("token", cfg.token);
     }, err);
@@ -461,7 +467,16 @@ std::string resolveDirectHostIP(const std::string& hostHeader,
 }
 
 std::string resolveDirectHostIP(const std::string& hostHeader, const std::string& clientIP) {
+    return resolveDirectHostIP(hostHeader, clientIP, true);
+}
+
+std::string resolveDirectHostIP(const std::string& hostHeader, const std::string& clientIP, bool allowIPv6) {
     auto lists = enumerateDirectInterfaces(true);
+    if (!allowIPv6) {
+        std::erase_if(lists.active, [](const DirectInterface& iface) {
+            return iface.address.find(':') != std::string::npos;
+        });
+    }
     return resolveDirectHostIP(hostHeader, clientIP, lists.active, lists.linkLocal);
 }
 
@@ -486,10 +501,11 @@ std::string directQRURL(const std::string& ip, uint16_t port, const std::string&
 
 void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::string& error, bool includeToken) {
     auto ifaces = listDirectInterfaces();
-    payload.set("enabled", cfg.enabled).set("port", cfg.port);
+    payload.set("enabled", cfg.enabled).set("ipv6", cfg.ipv6).set("port", cfg.port);
     auto addresses = payload.addArr("addresses");
     std::vector<std::string> shareUrls;
     for (const auto& iface : ifaces) {
+        if (!cfg.ipv6 && iface.address.find(':') != std::string::npos) continue;
         auto row = addresses.pushObj();
         row.set("interface", iface.name)
            .set("address", iface.address)

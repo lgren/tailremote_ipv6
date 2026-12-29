@@ -7,7 +7,8 @@ namespace {
 
 std::vector<int> visibleInteractiveIds() {
     std::vector<int> ids{TabTailscale, TabDirect, WinMinBtn, WinCloseBtn, Copy, TsOpenConsole, TsGetTailscale,
-                         TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirAddrCombo, DirCopyBtn, DirResetBtn};
+                         TsCopyAiBtn, DirPortPill, DirToggle, DirCopyAiBtn, DirIpv6Toggle, DirAddrCombo, DirCopyBtn,
+                         DirResetBtn};
     for (int id = FirstPeer; id < int(controls.size()); ++id) ids.push_back(id);
     ids.insert(ids.end(), {FooterVersion, RemoteUnlock, Login});
     std::erase_if(ids, [](int id) { return id < 0 || id >= int(controls.size()) || !controls[id].visible; });
@@ -15,7 +16,7 @@ std::vector<int> visibleInteractiveIds() {
 }
 
 bool isToggleId(int id) {
-    return id == Login || id == RemoteUnlock || id == DirToggle;
+    return id == Login || id == RemoteUnlock || id == DirToggle || id == DirIpv6Toggle;
 }
 
 int stablePeerRuntimeId(const std::wstring &dns) {
@@ -37,6 +38,7 @@ std::wstring automationIdFor(int id) {
     case TsCopyAiBtn:   return L"TsCopyAiBtn";
     case DirCopyAiBtn:  return L"DirCopyAiBtn";
     case DirToggle:     return L"DirToggle";
+    case DirIpv6Toggle: return L"DirIpv6Toggle";
     case DirCopyBtn:    return L"DirCopyBtn";
     case DirResetBtn:   return L"DirResetBtn";
     case DirPortPill:   return L"DirPortPill";
@@ -61,6 +63,7 @@ std::wstring nameFor(int id) {
     case WinMinBtn:    return L"Minimize";
     case WinCloseBtn:  return L"Close";
     case DirToggle:    return T(tv::i18n::Key::DirectCardTitle);
+    case DirIpv6Toggle: return L"IPv6";
     case DirResetBtn:  return T(tv::i18n::Key::DirectRotateTooltip);
     default: break;
     }
@@ -432,9 +435,10 @@ public:
         if (!pRetVal) return E_POINTER;
         int id = resolveId();
         if (id < 0) return UIA_E_ELEMENTNOTAVAILABLE;
-        bool on = (id == Login)        ? model.login
-                : (id == RemoteUnlock) ? model.remoteUnlock
-                                       : model.directEnabled;
+        bool on = (id == Login)          ? model.login
+                : (id == RemoteUnlock)   ? model.remoteUnlock
+                : (id == DirIpv6Toggle)  ? model.directIpv6
+                                         : model.directEnabled;
         *pRetVal = on ? ToggleState_On : ToggleState_Off;
         return S_OK;
     }

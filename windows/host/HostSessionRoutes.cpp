@@ -182,7 +182,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 if (!directCfg.enabled || !isDirectCookieValid(r, directCfg.token)) {
                     return replyError(res, "Authentication required.", 401);
                 }
-                auto directIp = resolveDirectHostIP(r.get_header_value("Host"), owner);
+                auto directIp = resolveDirectHostIP(r.get_header_value("Host"), owner, directCfg.ipv6);
                 if (directIp.empty()) return replyError(res, "No active network interface available for Direct Network.", 500);
                 hostIPs = {std::move(directIp)};
             } else {

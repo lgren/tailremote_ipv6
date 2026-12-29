@@ -435,6 +435,31 @@ int main() {
         CHECK(explicitTrueWithTS.enabled);
         CHECK(explicitTrueWithTS.port == 8444);
         CHECK(explicitTrueWithTS.token == "B4M7N9");
+        CHECK(!explicitTrueWithTS.ipv6);
+
+        auto ipv6OnDoc = JsonDoc::parse(R"({"directNetwork":{"enabled":true,"ipv6":true,"port":7444,"token":"A3K9M7"}})");
+        auto ipv6OnCfg = parseDirectConfig(ipv6OnDoc.root(), true);
+        CHECK(ipv6OnCfg.ipv6);
+        CHECK(ipv6OnCfg.token == "A3K9M7");
+
+        // IPv6 is default-off in status and gets filtered out until enabled.
+        DirectConfig statusOff;
+        statusOff.enabled = true;
+        statusOff.token = "A3K9M7";
+        auto offDoc = directStatusDoc(statusOff, "", true);
+        JsonVal offRoot = offDoc.root().view();
+        CHECK(!offRoot.boolean("ipv6", true));
+        bool offHasIpv6 = false;
+        offRoot["addresses"].forEachArray([&](JsonVal a) {
+            if (a.str("address").find(':') != std::string::npos) offHasIpv6 = true;
+        });
+        CHECK(!offHasIpv6);
+
+        DirectConfig statusOn = statusOff;
+        statusOn.ipv6 = true;
+        auto onDoc = directStatusDoc(statusOn, "", true);
+        JsonVal onRoot = onDoc.root().view();
+        CHECK(onRoot.boolean("ipv6", false));
     }
 
     std::puts("test_direct_network: ALL PASSED");
