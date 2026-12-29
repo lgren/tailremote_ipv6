@@ -344,10 +344,17 @@ void sendDirectAction(std::string payload) {
     }).detach();
 }
 
+static std::wstring trimWs(const std::wstring &s) {
+    const auto first = s.find_first_not_of(L" \t\r\n");
+    if (first == std::wstring::npos) return {};
+    const auto last = s.find_last_not_of(L" \t\r\n");
+    return s.substr(first, last - first + 1);
+}
+
 void commitDirectPasswordEdit() {
     if (!dialogs.directPasswordEdit || !IsWindow(dialogs.directPasswordEdit))
         return;
-    const std::wstring password = getText(dialogs.directPasswordEdit);
+    const std::wstring password = trimWs(getText(dialogs.directPasswordEdit));
     if (password == model.directPassword)
         return;
     model.directPassword = password;
@@ -380,7 +387,7 @@ LRESULT CALLBACK passwordEditProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR
 void commitCustomAddressEdit() {
     if (!dialogs.directCustomEdit || !IsWindow(dialogs.directCustomEdit))
         return;
-    const std::wstring address = getText(dialogs.directCustomEdit);
+    const std::wstring address = trimWs(getText(dialogs.directCustomEdit));
     if (address == model.directCustomAddress)
         return;
     model.directCustomAddress = address;
@@ -390,11 +397,13 @@ void commitCustomAddressEdit() {
     sendDirectAction(doc.dump());
 }
 
-static std::wstring trimWs(const std::wstring &s) {
-    const auto first = s.find_first_not_of(L" \t\r\n");
-    if (first == std::wstring::npos) return {};
-    const auto last = s.find_last_not_of(L" \t\r\n");
-    return s.substr(first, last - first + 1);
+bool directPasswordAvailable() {
+    if (dialogs.directPasswordEdit && IsWindow(dialogs.directPasswordEdit) &&
+        DirPasswordField >= 0 && DirPasswordField < int(controls.size()) &&
+        controls[DirPasswordField].visible) {
+        return !trimWs(getText(dialogs.directPasswordEdit)).empty();
+    }
+    return !trimWs(model.directPassword).empty();
 }
 
 LRESULT CALLBACK customAddressEditProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR) {

@@ -122,6 +122,7 @@ void pumpDirectToggleQueue();
 void toggleDirectOptimistic(bool next);
 void commitDirectPasswordEdit();
 void commitCustomAddressEdit();
+bool directPasswordAvailable();
 LRESULT CALLBACK passwordEditProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR ref);
 LRESULT CALLBACK customAddressEditProc(HWND w, UINT msg, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR ref);
 void beginDiscovery(bool background = false);

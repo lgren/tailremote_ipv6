@@ -350,7 +350,7 @@ static void drawControl(int id) {
             }
         }
     } else {
-        bool primary = (id == Copy || id == DirCopyBtn);
+        bool primary = (id == Copy || id == DirCopyBtn || id == DirCopyPasswordBtn);
         const QrCode *qrToDraw =
             (id == QR && qr && !compact()) ? &*qr
             : (id == DirQrBtn && directQr)         ? &*directQr
@@ -468,7 +468,8 @@ static void drawControl(int id) {
             }
         } else {
             auto name = controls[id].text;
-            bool copied = (id == Copy && tsCopied) || (id == DirCopyBtn && directCopied);
+            bool copied = (id == Copy && tsCopied) || (id == DirCopyBtn && directCopied) ||
+                          (id == DirCopyPasswordBtn && directPasswordCopied);
             COLORREF fg = !enabled ? muted : primary ? accentText : ink;
             if (primary && enabled) {
                 ensureShadows();

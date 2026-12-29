@@ -345,10 +345,7 @@ void layout() {
     }
     putScrollable(DirQrBtn, width - 36 - 88, cardTop + 84 + dirErrShift, 88, 88);
     {
-        float dirScaleF = float(dpi * textScale) / 9600.0f;
-        const int copyPwW = std::clamp(
-            int(std::ceil(measureTextWidth(controls[DirCopyPasswordBtn].text, fmtSemiBold.Get()) / dirScaleF)) + 24,
-            110, 150);
+        constexpr int copyPwW = 132;
         const int inputY = cardTop + 178 + dirErrShift;
         const int inputW = std::max(100, dirRowW - copyPwW - 8);
         putScrollable(DirPasswordField, dirRowLeft, inputY, inputW, 30);
@@ -658,7 +655,7 @@ void render(bool forceLayout) {
     enableIfChanged(DirCopyBtn, showExpanded && !share.empty());
     enableIfChanged(DirCopyCodeBtn, showExpanded && !model.directToken.empty());
     enableIfChanged(DirPasswordField, showExpanded && model.reachable);
-    enableIfChanged(DirCopyPasswordBtn, showExpanded && model.reachable);
+    enableIfChanged(DirCopyPasswordBtn, showExpanded && model.reachable && directPasswordAvailable());
     enableIfChanged(DirResetBtn, showExpanded && model.reachable);
     enableIfChanged(DirQrBtn, showExpanded && directQr.has_value() && !compact());
 

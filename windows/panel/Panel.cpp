@@ -270,6 +270,16 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
             return (LRESULT)theme.fieldBrush;
         }
         break;
+    case WM_COMMAND:
+        if ((HWND)lParam == dialogs.directPasswordEdit && HIWORD(a) == EN_CHANGE) {
+            const bool enabled = model.reachable && model.directEnabled && directPasswordAvailable();
+            if (DirCopyPasswordBtn < int(controls.size()) && controls[DirCopyPasswordBtn].enabled != enabled) {
+                controls[DirCopyPasswordBtn].enabled = enabled;
+                invalidateControl(DirCopyPasswordBtn);
+            }
+            return 0;
+        }
+        break;
     case WM_PAINT:
         paint();
         return 0;
