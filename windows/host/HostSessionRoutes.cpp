@@ -184,7 +184,18 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 }
                 auto directIp = resolveDirectHostIP(r.get_header_value("Host"), owner, directCfg.ipv6);
                 if (directIp.empty()) return replyError(res, "No active network interface available for Direct Network.", 500);
-                hostIPs = {std::move(directIp)};
+                hostIPs.push_back(std::move(directIp));
+                /* Windows picks a temporary IPv6 source address for outbound UDP even on a
+                 * wildcard socket, so STUN replies can come from an address the viewer did not
+                 * probe and ICE stalls at checking. Advertise every local address (same as
+                 * Linux Direct Network) so one candidate matches the chosen source. */
+                for (const auto& iface : listDirectInterfaces()) {
+                    if (!directCfg.ipv6 && iface.address.find(':') != std::string::npos) continue;
+                    if (hostIPs.size() >= 16) break;
+                    if (std::find(hostIPs.begin(), hostIPs.end(), iface.address) == hostIPs.end()) {
+                        hostIPs.push_back(iface.address);
+                    }
+                }
             } else {
                 hostIPs = net.candidateIps();
                 if (hostIPs.empty()) return replyError(res, "No Tailscale IP address", 400);
