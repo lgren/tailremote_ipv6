@@ -1,0 +1,6 @@
+{
+  "version": "2.0.0",
+  "pubDate": "2026-12-29",
+  "notes": "TailRemote IPv6 custom build (lgren/tailremote_ipv6). No automatic update is published for this fork; download builds from GitHub Actions artifacts or the Releases page.",
+  "platforms": {}
+}
