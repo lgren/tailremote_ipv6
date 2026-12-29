@@ -568,39 +568,26 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
     payload.set("enabled", cfg.enabled).set("ipv6", cfg.ipv6).set("port", cfg.port);
     auto addresses = payload.addArr("addresses");
     std::vector<std::string> shareUrls;
-    for (const auto& iface : ifaces) {
-        if (!cfg.ipv6 && iface.address.find(':') != std::string::npos) continue;
+    auto addAddressRow = [&](const std::string& interfaceName, const std::string& address, const std::string& label) {
         auto row = addresses.pushObj();
-        row.set("interface", iface.name)
-           .set("address", iface.address)
-           .set("label", iface.label)
-           .set("url", directBaseURL(iface.address, cfg.port));
+        row.set("interface", interfaceName)
+           .set("address", address)
+           .set("label", label)
+           .set("url", directBaseURL(address, cfg.port));
         if (includeToken && !cfg.token.empty()) {
-            auto share = directShareURL(iface.address, cfg.port, cfg.token);
+            auto share = directShareURL(address, cfg.port, cfg.token);
             row.set("shareUrl", share);
-            row.set("qrUrl", directQRURL(iface.address, cfg.port, cfg.token));
+            row.set("qrUrl", directQRURL(address, cfg.port, cfg.token));
             shareUrls.push_back(std::move(share));
         }
-    }
+    };
     if (!cfg.customAddress.empty()) {
-        bool duplicate = false;
-        for (const auto& iface : ifaces) {
-            if (!cfg.ipv6 && iface.address.find(':') != std::string::npos) continue;
-            if (iface.address == cfg.customAddress) { duplicate = true; break; }
-        }
-        if (!duplicate) {
-            auto row = addresses.pushObj();
-            row.set("interface", "Custom")
-               .set("address", cfg.customAddress)
-               .set("label", "自定义 \xC2\xB7 " + cfg.customAddress)
-               .set("url", directBaseURL(cfg.customAddress, cfg.port));
-            if (includeToken && !cfg.token.empty()) {
-                auto share = directShareURL(cfg.customAddress, cfg.port, cfg.token);
-                row.set("shareUrl", share);
-                row.set("qrUrl", directQRURL(cfg.customAddress, cfg.port, cfg.token));
-                shareUrls.push_back(std::move(share));
-            }
-        }
+        addAddressRow("Custom", cfg.customAddress, "自定义 \xC2\xB7 " + cfg.customAddress);
+    }
+    for (const auto& iface : ifaces) {
+        if (!cfg.ipv6 && iface.address.find(':') != std::string::npos) continue;
+        if (!cfg.customAddress.empty() && iface.address == cfg.customAddress) continue;
+        addAddressRow(iface.name, iface.address, iface.label);
     }
     if (!error.empty()) payload.set("error", error);
     if (includeToken) {

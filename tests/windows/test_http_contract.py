@@ -353,6 +353,7 @@ class HTTPContract(unittest.TestCase):
         self.assertEqual(cfg.get('customAddress'), 'remote.example.com')
         rows = [a for a in cfg.get('addresses', []) if a.get('address') == 'remote.example.com']
         self.assertTrue(rows, cfg)
+        self.assertEqual(cfg['addresses'][0]['address'], 'remote.example.com', cfg)
         self.assertTrue(rows[0]['shareUrl'].endswith('/t/' + token), rows[0])
         self.assertEqual(rows[0]['url'], f'http://remote.example.com:{p}')
         r = self.post('/api/direct', json.dumps({'enabled':True,'port':p,'customAddress':'bad/host'}).encode())
