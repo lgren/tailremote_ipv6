@@ -8,6 +8,8 @@
 
 > 原版是一款 0.5 MB 级的原生远程桌面被控端（macOS / Windows / Linux），通过 Tailscale 或 LAN 直连，用任意浏览器作为查看端，P2P WebRTC 串流 120fps 硬件 HEVC。本分支只在其基础上做增量改造，核心架构、协议与绝大部分功能仍来自原版。
 
+![alt text](docs/assets/TailRemote.png)
+
 ---
 
 ## 相比原版改了些什么
