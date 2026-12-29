@@ -37,6 +37,25 @@ int main() {
     CHECK(isLinkLocalDirectIPv4("169.254.1.2"));
     CHECK(!isLinkLocalDirectIPv4("192.168.1.2"));
 
+    // 2b. IPv6 exclusions and URL host formatting
+    CHECK(isExcludedDirectIPv6("::1"));
+    CHECK(isExcludedDirectIPv6("::"));
+    CHECK(isExcludedDirectIPv6("fe80::1"));
+    CHECK(isExcludedDirectIPv6("ff02::fb"));
+    CHECK(isExcludedDirectIPv6("::ffff:192.168.1.20"));
+    CHECK(!isExcludedDirectIPv6("fd7a:115c:a1e0::10"));
+    CHECK(!isExcludedDirectIPv6("fd00::20"));
+    CHECK(!isExcludedDirectIPv6("2408:8207:1234:5678::20"));
+    CHECK(isLinkLocalDirectIPv6("fe80::1"));
+    CHECK(!isLinkLocalDirectIPv6("fd00::1"));
+    CHECK(normalizeMappedIPv4("[::ffff:192.168.1.20]") == "192.168.1.20");
+    CHECK(directBaseURL("2408:8207:1234:5678::20", 7444) == "http://[2408:8207:1234:5678::20]:7444");
+    CHECK(directShareURL("2408:8207:1234:5678::20", 7444, "A3K9M7") ==
+          "http://[2408:8207:1234:5678::20]:7444/t/A3K9M7");
+    CHECK(directQRURL("2408:8207:1234:5678::20", 7444, "A3K9M7") ==
+          "HTTP://[2408:8207:1234:5678::20]:7444/T/A3K9M7");
+    CHECK(directBaseURL("192.168.1.20", 7444) == "http://192.168.1.20:7444");
+
     DirectInterface wlan{"WLAN", "192.168.1.20", "LAN \xC2\xB7 192.168.1.20"};
     DirectInterface llEth{"Ethernet", "169.254.10.20", "Ethernet \xC2\xB7 169.254.10.20"};
     DirectInterface llAlt{"Ethernet 2", "169.254.88.5", "Ethernet 2 \xC2\xB7 169.254.88.5"};
@@ -65,6 +84,19 @@ int main() {
     // Normal non-link-local requests never fall back to link-local interfaces
     CHECK(resolveDirectHostIP("192.168.1.20:7444", "192.168.1.55", active, linkLocal) == "192.168.1.20");
     CHECK(resolveDirectHostIP("host.local:7444", "192.168.1.55", emptyActive, linkLocal).empty());
+
+    // IPv6 host resolution (bracketed Host header, canonical form, and /64 fallback)
+    DirectInterface wlan6{"WLAN", "2408:8207:1234:5678::20", "LAN \xC2\xB7 2408:8207:1234:5678::20"};
+    const std::vector<DirectInterface> dualActive{wlan, wlan6};
+    CHECK(resolveDirectHostIP("[2408:8207:1234:5678::20]:7444", "2408:8207:1234:5678::99", dualActive, linkLocal) ==
+          "2408:8207:1234:5678::20");
+    CHECK(resolveDirectHostIP("[2408:8207:1234:5678::0:20]:7444", "2408:8207:1234:5678::99", dualActive, linkLocal) ==
+          "2408:8207:1234:5678::20");
+    CHECK(resolveDirectHostIP("host.local:7444", "2408:8207:1234:5678::99", dualActive, linkLocal) ==
+          "2408:8207:1234:5678::20");
+    CHECK(resolveDirectHostIP("host.local:7444", "2408:8207:9999::99", active, linkLocal) == "192.168.1.20");
+    CHECK(resolveDirectHostIP("host.local:7444", "192.168.1.55", dualActive, linkLocal) == "192.168.1.20");
+    CHECK(resolveDirectHostIP("host.local:7444", "::ffff:192.168.1.55", dualActive, linkLocal) == "192.168.1.20");
 
     // 3. Per-boot local management key persistence & safe removal
     {

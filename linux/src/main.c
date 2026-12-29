@@ -92,7 +92,7 @@ static void print_help(void) {
         "  --https-port <N>                   Tailscale Serve HTTPS port (default: 7443)\n"
         "  --web-dir <DIR>                    Path to web/ static assets\n"
         "  --headless                         Create a headless Hyprland output if no display exists\n"
-        "  --direct                           Direct Network mode (0.0.0.0 + session token auth)\n"
+        "  --direct                           Direct Network mode (dual-stack IPv4/IPv6 + session token auth)\n"
         "  --token <TOKEN>                    Custom token for --direct mode\n"
         "  --no-serve                         Do not run 'tailscale serve --bg'\n"
         "  --allow-local                      Allow WebRTC offers from 127.0.0.1 (testing)\n\n"
@@ -575,7 +575,7 @@ static int cmd_up(int argc, char **argv) {
 
     printf("TailRemote %s running\n", TAILREMOTE_VERSION);
     printf("  Local HTTP: http://%s:%u\n",
-           cfg.direct_mode ? "0.0.0.0" : "127.0.0.1",
+           cfg.direct_mode ? "[::]" : "127.0.0.1",
            (unsigned)tr_host_http_port(host));
     printf("  Viewer URL: %s\n", tr_host_url(host));
     if (cfg.direct_mode) {

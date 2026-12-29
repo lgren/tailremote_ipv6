@@ -114,6 +114,20 @@ final class DirectShortTokenTests: XCTestCase {
             DirectNetwork.qrURL(ip: "192.168.1.42", port: 7444, token: legacy),
             "http://192.168.1.42:7444/?token=\(legacy)"
         )
+
+        // IPv6 literals are bracketed in URLs
+        XCTAssertEqual(
+            DirectNetwork.shareURL(ip: "2408:8207:1234:5678::20", port: 7444, token: "A3K9M7"),
+            "http://[2408:8207:1234:5678::20]:7444/t/A3K9M7"
+        )
+        XCTAssertEqual(
+            DirectNetwork.qrURL(ip: "2408:8207:1234:5678::20", port: 7444, token: "A3K9M7"),
+            "HTTP://[2408:8207:1234:5678::20]:7444/T/A3K9M7"
+        )
+        XCTAssertEqual(
+            DirectNetwork.baseURL(ip: "2408:8207:1234:5678::20", port: 7444),
+            "http://[2408:8207:1234:5678::20]:7444"
+        )
     }
 
     func testCoreImageQRProducesVersion2ForShortLANURL() {
@@ -259,7 +273,7 @@ final class DirectShortTokenTests: XCTestCase {
     }
 
     func testPerIPRateLimitIsolationAcrossDistinctClientIPs() async throws {
-        guard let altIP = DirectNetwork.interfaces().first(where: { $0.address != "127.0.0.1" })?.address else {
+        guard let altIP = DirectNetwork.interfaces().first(where: { !$0.address.contains(":") })?.address else {
             throw XCTSkip("No secondary IPv4 interface available to test distinct client IPs")
         }
         let directPort = try unusedPort()
@@ -354,6 +368,16 @@ final class DirectShortTokenTests: XCTestCase {
         }
     }
 
+    func testExcludedIPv6FiltersLocalOnlyRanges() {
+        for ip in ["::1", "::", "fe80::1", "ff02::fb", "::ffff:192.168.1.20"] {
+            XCTAssertTrue(DirectNetwork.isExcludedIPv6(ip), "expected \(ip) to be excluded")
+        }
+        for ip in ["fd7a:115c:a1e0::10", "fd00::20", "2408:8207:1234:5678::20"] {
+            XCTAssertFalse(DirectNetwork.isExcludedIPv6(ip), "expected \(ip) to be allowed")
+        }
+        XCTAssertEqual(DirectNetwork.normalizeMappedIPv4("::ffff:192.168.1.20"), "192.168.1.20")
+    }
+
     func testResolveHostIPSupportsActiveLinkLocalWithoutDefaultLeak() {
         let lan = DirectNetworkInterface(name: "en0", address: "192.168.1.20", label: "LAN · 192.168.1.20")
         let llPrimary = DirectNetworkInterface(name: "en5", address: "169.254.10.20", label: "en5 · 169.254.10.20")
@@ -415,6 +439,25 @@ final class DirectShortTokenTests: XCTestCase {
         )
         XCTAssertNil(
             DirectNetwork.resolveHostIP(hostHeader: "mac.local:7444", clientIP: "192.168.1.55", active: [], linkLocal: [llPrimary, llAlt])
+        )
+
+        // IPv6 Host headers, canonical form matching, and /64 client fallback
+        let lan6 = DirectNetworkInterface(name: "en0", address: "2408:8207:1234:5678::20", label: "LAN · 2408:8207:1234:5678::20")
+        XCTAssertEqual(
+            DirectNetwork.resolveHostIP(hostHeader: "[2408:8207:1234:5678::20]:7444", clientIP: "2408:8207:1234:5678::99", active: [lan, lan6], linkLocal: []),
+            "2408:8207:1234:5678::20"
+        )
+        XCTAssertEqual(
+            DirectNetwork.resolveHostIP(hostHeader: "[2408:8207:1234:5678:0:0:0:20]:7444", clientIP: "2408:8207:1234:5678::99", active: [lan, lan6], linkLocal: []),
+            "2408:8207:1234:5678::20"
+        )
+        XCTAssertEqual(
+            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7444", clientIP: "2408:8207:1234:5678::99", active: [lan, lan6], linkLocal: []),
+            "2408:8207:1234:5678::20"
+        )
+        XCTAssertEqual(
+            DirectNetwork.resolveHostIP(hostHeader: "mac.local:7444", clientIP: "192.168.1.55", active: [lan, lan6], linkLocal: []),
+            "192.168.1.20"
         )
     }
 

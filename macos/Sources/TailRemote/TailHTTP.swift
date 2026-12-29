@@ -215,9 +215,15 @@ actor TailHTTPServer {
         do {
             let parameters = NWParameters.tcp
             parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolFramer.Options(definition: HTTPStream.definition), at: 0)
-            parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
             parameters.allowLocalEndpointReuse = reuse
-            let listener = try NWListener(using: parameters)
+            let listener: NWListener
+            if host == "::" {
+                // Network.framework dual-stack wildcard listener for both IPv4 and IPv6 clients.
+                listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
+            } else {
+                parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
+                listener = try NWListener(using: parameters)
+            }
             self.listener = listener
             listener.stateUpdateHandler = { state in
                 Task { await self.changed(state, onListening: onListening) }

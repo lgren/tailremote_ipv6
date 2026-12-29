@@ -120,14 +120,78 @@ enum DirectNetwork {
         if value.hasPrefix("["), value.hasSuffix("]") {
             value = String(value.dropFirst().dropLast())
         }
-        if value.lowercased().hasPrefix("::ffff:") {
-            let tail = String(value.dropFirst(7))
-            let parts = tail.split(separator: ".")
-            if parts.count == 4, parts.allSatisfy({ Int($0).map({ (0...255).contains($0) }) ?? false }) {
-                return tail
+        if let zone = value.firstIndex(of: "%") {
+            value = String(value[..<zone])
+        }
+        if let bytes = ipv6Bytes(value) {
+            let firstTenZero = bytes.prefix(10).allSatisfy { $0 == 0 }
+            if firstTenZero, bytes[10] == 0xff, bytes[11] == 0xff {
+                return "\(bytes[12]).\(bytes[13]).\(bytes[14]).\(bytes[15])"
             }
         }
         return value
+    }
+
+    private static func ipv6Bytes(_ raw: String) -> [UInt8]? {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("["), value.hasSuffix("]") {
+            value = String(value.dropFirst().dropLast())
+        }
+        if let zone = value.firstIndex(of: "%") {
+            value = String(value[..<zone])
+        }
+        guard value.contains(":") else { return nil }
+        var addr = in6_addr()
+        guard inet_pton(AF_INET6, value, &addr) == 1 else { return nil }
+        return withUnsafeBytes(of: &addr) { Array($0.prefix(16)) }
+    }
+
+    private static func isTailscaleIPv6(_ bytes: [UInt8]) -> Bool {
+        // Tailscale IPv6 ULA range: fd7a:115c:a1e0::/48
+        bytes.count == 16 &&
+        bytes[0] == 0xfd && bytes[1] == 0x7a && bytes[2] == 0x11 &&
+        bytes[3] == 0x5c && bytes[4] == 0xa1 && bytes[5] == 0xe0
+    }
+
+    private static func isUniqueLocalIPv6(_ bytes: [UInt8]) -> Bool {
+        bytes.count == 16 && (bytes[0] & 0xfe) == 0xfc
+    }
+
+    private static func isGlobalUnicastIPv6(_ bytes: [UInt8]) -> Bool {
+        bytes.count == 16 && (bytes[0] & 0xe0) == 0x20
+    }
+
+    static func isLinkLocalIPv6(_ ip: String) -> Bool {
+        guard let b = ipv6Bytes(ip) else { return false }
+        return b[0] == 0xfe && (b[1] & 0xc0) == 0x80
+    }
+
+    static func isExcludedIPv6(_ ip: String) -> Bool {
+        guard let b = ipv6Bytes(ip) else { return true }
+        // Unspecified (::) and loopback (::1)
+        if b.allSatisfy({ $0 == 0 }) { return true }
+        if b.prefix(15).allSatisfy({ $0 == 0 }), b[15] == 1 { return true }
+        // IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96)
+        if b.prefix(10).allSatisfy({ $0 == 0 }) { return true }
+        // Link-local fe80::/10, site-local fec0::/10, multicast ff00::/8
+        if b[0] == 0xfe && (b[1] & 0xc0) == 0x80 { return true }
+        if b[0] == 0xfe && (b[1] & 0xc0) == 0xc0 { return true }
+        if b[0] == 0xff { return true }
+        return false
+    }
+
+    private static func addressEqual(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        var a4 = in_addr(), b4 = in_addr()
+        if inet_pton(AF_INET, a, &a4) == 1, inet_pton(AF_INET, b, &b4) == 1 {
+            return withUnsafeBytes(of: &a4) { x in
+                withUnsafeBytes(of: &b4) { y in x.elementsEqual(y) }
+            }
+        }
+        if let a6 = ipv6Bytes(a), let b6 = ipv6Bytes(b) {
+            return a6 == b6
+        }
+        return false
     }
 
     static func resolveHostIP(
@@ -139,16 +203,28 @@ enum DirectNetwork {
         guard !active.isEmpty || !linkLocal.isEmpty else { return nil }
         if let rawHost = hostHeader {
             let host = normalizeMappedIPv4(stripPort(rawHost))
-            if let matched = active.first(where: { $0.address == host }) {
+            if let matched = active.first(where: { addressEqual($0.address, host) }) {
                 return matched.address
             }
             if isLinkLocalIPv4(host),
-               let matched = linkLocal.first(where: { $0.address == host }) {
+               let matched = linkLocal.first(where: { addressEqual($0.address, host) }) {
                 return matched.address
             }
         }
         if let rawClientIP = clientIP {
             let clientIP = normalizeMappedIPv4(rawClientIP)
+            if let client6 = ipv6Bytes(clientIP) {
+                let prefix = Array(client6.prefix(8))
+                if let matched = active.first(where: { iface in
+                    guard let iface6 = ipv6Bytes(iface.address) else { return false }
+                    return Array(iface6.prefix(8)) == prefix
+                }) {
+                    return matched.address
+                }
+                if let matched = active.first(where: { ipv6Bytes($0.address) != nil }) {
+                    return matched.address
+                }
+            }
             let clientParts = clientIP.split(separator: ".")
             if clientParts.count == 4,
                let a = Int(clientParts[0]), let b = Int(clientParts[1]),
@@ -189,13 +265,24 @@ enum DirectNetwork {
                   (flags & IFF_RUNNING) != 0,
                   (flags & IFF_LOOPBACK) == 0,
                   let addr = current.pointee.ifa_addr,
-                  addr.pointee.sa_family == UInt8(AF_INET) else { continue }
+                  addr.pointee.sa_family == UInt8(AF_INET) ||
+                  addr.pointee.sa_family == UInt8(AF_INET6) else { continue }
+            let isIPv6 = addr.pointee.sa_family == UInt8(AF_INET6)
 
             var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(addr, socklen_t(addr.pointee.sa_len),
                               &hostBuffer, socklen_t(hostBuffer.count),
                               nil, 0, NI_NUMERICHOST) == 0 else { continue }
             let ip = String(cString: hostBuffer)
+            if isIPv6 {
+                if isExcludedIPv6(ip) { continue }
+                guard !seen.contains(ip) else { continue }
+                seen.append(ip)
+                let name = String(cString: current.pointee.ifa_name)
+                let kind = classify(ip: ip, interfaceName: name)
+                activeResults.append(DirectNetworkInterface(name: name, address: ip, label: "\(kind) · \(ip)"))
+                continue
+            }
             let isLinkLocal = isLinkLocalIPv4(ip)
             if !isLinkLocal && isExcludedIPv4(ip) { continue }
             if isLinkLocal && !collectLinkLocal { continue }
@@ -229,22 +316,35 @@ enum DirectNetwork {
         return (sortedActive, sortedLinkLocal)
     }
 
-    static func shareURL(ip: String, port: UInt16, token: String) -> String {
-        if DirectNetworkConfig.isShortToken(token) {
-            return "http://\(ip):\(port)/t/\(token)"
+    static func preferredMDNSHost() -> String? {
+        let ifaces = interfaces()
+        return ifaces.first(where: { !$0.address.contains(":") })?.address ?? ifaces.first?.address
+    }
+
+    private static func urlHost(_ ip: String) -> String {
+        if ip.contains(":"), !ip.hasPrefix("[") {
+            return "[\(ip)]"
         }
-        return "http://\(ip):\(port)/?token=\(token)"
+        return ip
+    }
+
+    static func shareURL(ip: String, port: UInt16, token: String) -> String {
+        let host = urlHost(ip)
+        if DirectNetworkConfig.isShortToken(token) {
+            return "http://\(host):\(port)/t/\(token)"
+        }
+        return "http://\(host):\(port)/?token=\(token)"
     }
 
     static func qrURL(ip: String, port: UInt16, token: String) -> String {
         if DirectNetworkConfig.isShortToken(token) {
-            return "HTTP://\(ip):\(port)/T/\(token)"
+            return "HTTP://\(urlHost(ip)):\(port)/T/\(token)"
         }
         return shareURL(ip: ip, port: port, token: token)
     }
 
     static func baseURL(ip: String, port: UInt16) -> String {
-        "http://\(ip):\(port)"
+        "http://\(urlHost(ip)):\(port)"
     }
 
     static func isLinkLocalIPv4(_ ip: String) -> Bool {
@@ -272,6 +372,21 @@ enum DirectNetwork {
     }
 
     private static func classify(ip: String, interfaceName: String) -> String {
+        if let v6 = ipv6Bytes(ip) {
+            if isTailscaleIPv6(v6) { return "VPN" }
+            if interfaceName.hasPrefix("utun") || interfaceName.hasPrefix("wg") ||
+               interfaceName.hasPrefix("zt") || interfaceName.hasPrefix("tap") ||
+               interfaceName.hasPrefix("tun") {
+                return "VPN"
+            }
+            if isUniqueLocalIPv6(v6) {
+                return interfaceName.hasPrefix("en") ? "LAN" : "Private"
+            }
+            if isGlobalUnicastIPv6(v6), interfaceName.hasPrefix("en") {
+                return "LAN"
+            }
+            return interfaceName
+        }
         let parts = ip.split(separator: ".").compactMap { Int($0) }
         if parts.count == 4 {
             if parts[0] == 100 && (64...127).contains(parts[1]) {

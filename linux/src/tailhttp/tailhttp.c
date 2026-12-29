@@ -195,6 +195,14 @@ static void *accept_loop(void *arg) {
                 struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)&ss;
                 inet_ntop(AF_INET6, &s6->sin6_addr, conn->peer_ip, sizeof(conn->peer_ip));
                 conn->peer_port = ntohs(s6->sin6_port);
+                /* Normalize IPv4-mapped peers from a dual-stack listener to plain IPv4. */
+                struct in6_addr v6;
+                if (inet_pton(AF_INET6, conn->peer_ip, &v6) == 1 && IN6_IS_ADDR_V4MAPPED(&v6)) {
+                    char v4[INET_ADDRSTRLEN];
+                    if (inet_ntop(AF_INET, &v6.s6_addr[12], v4, sizeof(v4))) {
+                        snprintf(conn->peer_ip, sizeof(conn->peer_ip), "%s", v4);
+                    }
+                }
             }
 
             atomic_fetch_add(&srv->active_conns, 1);
@@ -241,41 +249,67 @@ tailhttp_server_t *tailhttp_create(const tailhttp_config_t *cfg) {
     return srv;
 }
 
+static int tailhttp_listen_socket(const char *addr_str, uint16_t port, uint16_t *port_out) {
+    struct sockaddr_storage ss;
+    memset(&ss, 0, sizeof(ss));
+    int family = AF_UNSPEC;
+    struct sockaddr_in *s4 = (struct sockaddr_in *)&ss;
+    struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)&ss;
+    if (inet_pton(AF_INET, addr_str, &s4->sin_addr) == 1) {
+        family = AF_INET;
+        s4->sin_family = AF_INET;
+        s4->sin_port = htons(port);
+    } else if (inet_pton(AF_INET6, addr_str, &s6->sin6_addr) == 1) {
+        family = AF_INET6;
+        s6->sin6_family = AF_INET6;
+        s6->sin6_port = htons(port);
+    } else {
+        return -1;
+    }
+
+    int fd = socket(family, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+
+    int opt = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    if (family == AF_INET6) {
+        /* Wildcard "::" listener accepts both IPv6 and IPv4 (IPv4-mapped). */
+        int v6only = 0;
+        (void)setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only));
+    }
+
+    if (bind(fd, (struct sockaddr *)&ss, family == AF_INET6 ? sizeof(*s6) : sizeof(*s4)) != 0 ||
+        listen(fd, 64) != 0) {
+        close(fd);
+        return -1;
+    }
+
+    uint16_t bound = port;
+    socklen_t alen = sizeof(ss);
+    if (getsockname(fd, (struct sockaddr *)&ss, &alen) == 0) {
+        bound = ntohs(family == AF_INET6 ? s6->sin6_port : s4->sin_port);
+    }
+    if (port_out) *port_out = bound;
+    return fd;
+}
+
 int tailhttp_start(tailhttp_server_t *srv) {
     if (!srv || srv->started) return -1;
     if (pipe(srv->wake_pipe) != 0) return -1;
 
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    uint16_t bound_port = srv->port;
+    int fd = tailhttp_listen_socket(srv->bind_addr, srv->port, &bound_port);
+    if (fd < 0 && strcmp(srv->bind_addr, "::") == 0) {
+        /* IPv6 disabled/unavailable: fall back to an IPv4 wildcard listener. */
+        fd = tailhttp_listen_socket("0.0.0.0", srv->port, &bound_port);
+    }
     if (fd < 0) {
         close(srv->wake_pipe[0]);
         close(srv->wake_pipe[1]);
         srv->wake_pipe[0] = srv->wake_pipe[1] = -1;
         return -1;
     }
-
-    int opt = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(srv->port);
-    if (inet_pton(AF_INET, srv->bind_addr, &addr.sin_addr) != 1) {
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    }
-
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 64) != 0) {
-        close(fd);
-        close(srv->wake_pipe[0]);
-        close(srv->wake_pipe[1]);
-        srv->wake_pipe[0] = srv->wake_pipe[1] = -1;
-        return -1;
-    }
-
-    socklen_t alen = sizeof(addr);
-    if (getsockname(fd, (struct sockaddr *)&addr, &alen) == 0) {
-        srv->port = ntohs(addr.sin_port);
-    }
+    srv->port = bound_port;
 
     srv->listen_fd = fd;
     atomic_store(&srv->running, true);

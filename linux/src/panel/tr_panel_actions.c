@@ -279,6 +279,10 @@ static void action_toggle_direct(tr_wl_panel_t *p) {
     }
     if (p->state.direct_enabled && p->state.direct_addr_count == 0) {
         p->state.direct_addr_count = tr_tailscale_local_ipv4s(p->state.direct_addrs, 8);
+        if (p->state.direct_addr_count < 8) {
+            p->state.direct_addr_count += tr_tailscale_local_ipv6s(
+                p->state.direct_addrs + p->state.direct_addr_count, 8 - p->state.direct_addr_count);
+        }
     }
     tr_panel_invalidate_refresh(p);
     tr_panel_update_direct_url_and_qr(&p->state);

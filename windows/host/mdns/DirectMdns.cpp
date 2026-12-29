@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstring>
 #include <mutex>
 
 namespace tv {
@@ -99,6 +100,8 @@ struct RegistrationData {
     std::vector<PWSTR> valPtrs;
     TrIp4Address ip4 = 0;
     bool hasIp4 = false;
+    TrIp6Address ip6{};
+    bool hasIp6 = false;
     TrDnsServiceInstance instance{};
 };
 
@@ -300,17 +303,25 @@ bool DirectMdnsAdvertiser::start(const std::string& displayName,
 
     const bool includeDirect = trimmedUrl.empty() || (!trimmedIP.empty() && !trimmedScheme.empty());
     if (includeDirect && !trimmedIP.empty()) {
+        std::string ipLiteral = trimmedIP;
+        if (ipLiteral.size() >= 2 && ipLiteral.front() == '[' && ipLiteral.back() == ']') {
+            ipLiteral = ipLiteral.substr(1, ipLiteral.size() - 2);
+        }
         in_addr addr{};
-        if (InetPtonA(AF_INET, trimmedIP.c_str(), &addr) == 1) {
+        in6_addr addr6{};
+        if (InetPtonA(AF_INET, ipLiteral.c_str(), &addr) == 1) {
             reg->ip4 = addr.S_un.S_addr;
             reg->hasIp4 = true;
+        } else if (InetPtonA(AF_INET6, ipLiteral.c_str(), &addr6) == 1) {
+            std::memcpy(reg->ip6.words, &addr6, sizeof(reg->ip6.words));
+            reg->hasIp6 = true;
         }
     }
 
     reg->instance.pszInstanceName = reg->instanceName.data();
     reg->instance.pszHostName = reg->hostName.data();
     reg->instance.ip4Address = reg->hasIp4 ? &reg->ip4 : nullptr;
-    reg->instance.ip6Address = nullptr;
+    reg->instance.ip6Address = reg->hasIp6 ? &reg->ip6 : nullptr;
     reg->instance.wPort = port;
     reg->instance.wPriority = 0;
     reg->instance.wWeight = 0;

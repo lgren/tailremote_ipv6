@@ -313,6 +313,13 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
             host_ips[ip_count] = ip_storage[i];
             ip_count++;
         }
+        if (ip_count < 7) {
+            size_t n6 = tr_tailscale_local_ipv6s(ip_storage + ip_count, 7 - ip_count);
+            for (size_t i = 0; i < n6; ++i) {
+                host_ips[ip_count] = ip_storage[ip_count];
+                ip_count++;
+            }
+        }
         if (ip_count == 0) {
             snprintf(ip_storage[0], 64, "127.0.0.1");
             host_ips[0] = ip_storage[0];

@@ -156,7 +156,14 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         std::string hostIP;
         if (hasDirect) {
             auto ifaces = listDirectInterfaces();
-            if (!ifaces.empty()) hostIP = ifaces.front().address;
+            /* Prefer IPv4 for mDNS A-record/peer compatibility; fall back to IPv6 (AAAA). */
+            for (const auto& iface : ifaces) {
+                if (iface.address.find(':') == std::string::npos) {
+                    hostIP = iface.address;
+                    break;
+                }
+            }
+            if (hostIP.empty() && !ifaces.empty()) hostIP = ifaces.front().address;
         }
         const std::string devId = settings::loadOrCreateDeviceId();
         if (!authority.empty() && hasDirect && !hostIP.empty()) {
@@ -374,7 +381,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         registerDirectAuth(*srv, state);
         registerCommonRoutes(*srv, true, state);
 
-        if (!srv->bind_to_port(options ? "127.0.0.1" : "0.0.0.0", next.port)) {
+        // Dual-stack wildcard (IPv6 + IPv4) in production; IPv4 loopback for local HTTP tests.
+        bool bound = srv->bind_to_port(options ? "127.0.0.1" : "::", next.port);
+        if (!bound && !options) bound = srv->bind_to_port("0.0.0.0", next.port);
+        if (!bound) {
             std::string err = "Could not bind Direct Network port " + std::to_string(next.port);
             if (applyErr) *applyErr = err;
             std::lock_guard lock(mutex);

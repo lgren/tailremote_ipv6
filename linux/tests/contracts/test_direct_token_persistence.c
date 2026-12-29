@@ -20,6 +20,9 @@ int tr_tailscale_query(tr_ts_status_t *out, uint16_t https_port) {
 size_t tr_tailscale_local_ipv4s(char out[][64], size_t max_out) {
     (void)out; (void)max_out; return 0;
 }
+size_t tr_tailscale_local_ipv6s(char out[][64], size_t max_out) {
+    (void)out; (void)max_out; return 0;
+}
 int tr_tailscale_serve_start(uint16_t lp, uint16_t hp, char *err, size_t cap) {
     (void)lp; (void)hp; (void)err; (void)cap; return -1;
 }
@@ -252,10 +255,26 @@ static void test_preconfigured_token_and_ephemeral_fresh_setup(void) {
     cleanup_settings_dir(dir, cfg_dir, settings_path);
 }
 
+static void test_direct_share_url_formats_ipv6_literals(void) {
+    char url[256];
+    tr_host_format_direct_share_url("2408:8207:1234:5678::20", 7444, "A3K9M7",
+                                    url, sizeof(url));
+    assert(strcmp(url, "http://[2408:8207:1234:5678::20]:7444/t/A3K9M7") == 0);
+
+    tr_host_format_direct_share_url("2408:8207:1234:5678::20", 7444,
+                                    "0123456789abcdef0123456789abcdef",
+                                    url, sizeof(url));
+    assert(strcmp(url, "http://[2408:8207:1234:5678::20]:7444/?token=0123456789abcdef0123456789abcdef") == 0);
+
+    tr_host_format_direct_share_url("192.168.1.42", 7444, "A3K9M7", url, sizeof(url));
+    assert(strcmp(url, "http://192.168.1.42:7444/t/A3K9M7") == 0);
+}
+
 int main(void) {
     test_fresh_normal_mode_persists_token_across_restarts();
     test_enabled_without_token_preserves_port_and_persists_token();
     test_preconfigured_token_and_ephemeral_fresh_setup();
+    test_direct_share_url_formats_ipv6_literals();
     printf("test_direct_token_persistence: PASS\n");
     return 0;
 }

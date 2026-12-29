@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstring>
 #include <thread>
 
 namespace tv::http {
@@ -493,6 +494,10 @@ int Server::bind(const char* address, int port) {
     std::lock_guard lock(mutex);
     SOCKET s = socket(ai->ai_family, SOCK_STREAM, IPPROTO_TCP);
     BOOL exclusive = TRUE;
+    if (s != INVALID_SOCKET && ai->ai_family == AF_INET6) {
+        DWORD v6only = 0; /* Dual-stack wildcard listener accepts IPv4 and IPv6 */
+        (void)setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&v6only), sizeof(v6only));
+    }
     sockaddr_storage bound{};
     int len = sizeof(bound);
     int result = -1;
@@ -539,9 +544,27 @@ void Server::listen_after_bind() {
         insertUnique(workers, s);
         std::thread([this, s, addr, len]{
             char host[NI_MAXHOST], port[NI_MAXSERV];
+            std::string peerHost;
             if (!getnameinfo(reinterpret_cast<const sockaddr*>(&addr), len, host, sizeof(host),
-                             port, sizeof(port), NI_NUMERICHOST | NI_NUMERICSERV))
-                serve(s, host, std::atoi(port));
+                             port, sizeof(port), NI_NUMERICHOST | NI_NUMERICSERV)) {
+                peerHost = host;
+                /* Normalize IPv4-mapped IPv6 peers from a dual-stack listener to plain IPv4. */
+                if (addr.ss_family == AF_INET6) {
+                    in6_addr v6{};
+                    if (InetPtonA(AF_INET6, peerHost.c_str(), &v6) == 1) {
+                        const uint8_t* b = reinterpret_cast<const uint8_t*>(&v6);
+                        bool mapped = true;
+                        for (int i = 0; i < 10; ++i) if (b[i] != 0) { mapped = false; break; }
+                        if (mapped && b[10] == 0xffu && b[11] == 0xffu) {
+                            in_addr v4{};
+                            std::memcpy(&v4, b + 12, 4);
+                            char v4buf[INET_ADDRSTRLEN]{};
+                            if (InetNtopA(AF_INET, &v4, v4buf, sizeof(v4buf))) peerHost = v4buf;
+                        }
+                    }
+                }
+                serve(s, peerHost, std::atoi(port));
+            }
             std::lock_guard finished(mutex);
             closesocket(s);
             std::erase(workers, s);

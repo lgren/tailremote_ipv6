@@ -75,7 +75,7 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         }
         let validDirectPort = (directPort ?? 0) > 0 ? directPort : nil
         if let validTS {
-            if let dp = validDirectPort, let lanHost = DirectNetwork.interfaces().first?.address {
+            if let dp = validDirectPort, let lanHost = DirectNetwork.preferredMDNSHost() {
                 start(host: lanHost, port: dp, scheme: "http", url: validTS.url, deviceId: deviceId)
             } else {
                 start(host: nil, port: validTS.port, scheme: "", url: validTS.url, deviceId: deviceId)
@@ -107,7 +107,7 @@ final class DirectNetworkAdvertiser: NSObject, NetServiceDelegate, @unchecked Se
         let displayName = resolvedName.isEmpty ? "Mac" : resolvedName
         let trimmedURL = url?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedURL = (trimmedURL?.isEmpty == false) ? trimmedURL : nil
-        let resolvedHost = resolvedURL == nil ? (host ?? DirectNetwork.interfaces().first?.address) : host
+        let resolvedHost = resolvedURL == nil ? (host ?? DirectNetwork.preferredMDNSHost()) : host
         let trimmedId = deviceId?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedId = (trimmedId?.isEmpty == false) ? trimmedId : nil
         let nextConfig = AdvertisedConfig(
