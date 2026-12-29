@@ -326,7 +326,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     };
 
     bool directFirewallSynced = true;
-    auto applyDirectConfigLocked = [&](const DirectConfig& next, bool persist, std::string* applyErr = nullptr, bool* appliedOut = nullptr) -> bool {
+    std::function<bool(const DirectConfig&, bool, std::string*, bool*)> applyDirectConfigLocked;
+    applyDirectConfigLocked = [&](const DirectConfig& next, bool persist, std::string* applyErr, bool* appliedOut) -> bool {
         if (appliedOut) *appliedOut = false;
         auto syncDirectFirewall = [&](uint16_t port) -> bool {
             if (test || options) return true;
@@ -540,7 +541,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     state.localHost = "127.0.0.1:" + std::to_string(state.port);
     if (!test && directCfg.enabled) {
         std::lock_guard dlock(directServerMutex);
-        if (!applyDirectConfigLocked(directCfg, false)) {
+        if (!applyDirectConfigLocked(directCfg, false, nullptr, nullptr)) {
             directBindPending.store(true, std::memory_order_release);
         }
     }
@@ -612,7 +613,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 if (!retryCfg.enabled) {
                     directBindPending.store(false, std::memory_order_release);
                 } else if (!directServer || boundDirectPort != retryCfg.port) {
-                    applyDirectConfigLocked(retryCfg, false);
+                    applyDirectConfigLocked(retryCfg, false, nullptr, nullptr);
                 } else {
                     directBindPending.store(false, std::memory_order_release);
                 }

@@ -115,7 +115,7 @@ inline tv::JsonDoc request(const tv::http::Connection &connection, const wchar_t
         if (errOut) {
             auto errDoc = tv::JsonDoc::parse(resp.body);
             std::string msg = (errDoc && errDoc.root().isObject()) ? errDoc.root().str("error") : "";
-            *errOut = msg.empty() ? "host request failed" : std::move(msg);
+            *errOut = msg.empty() ? "host request failed" : msg;
         }
         return {};
     }
