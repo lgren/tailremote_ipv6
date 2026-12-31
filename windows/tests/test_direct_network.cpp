@@ -442,7 +442,7 @@ int main() {
         CHECK(!unsetWithTS.enabled);
         CHECK(unsetWithTS.port == DirectConfig::kDefaultPort);
         CHECK(unsetNoTS.http);
-        CHECK(!unsetNoTS.https);
+        CHECK(unsetNoTS.https);
         CHECK(unsetNoTS.httpsPort == DirectConfig::kDefaultHttpsPort);
 
         auto httpsOnlyDoc = JsonDoc::parse(
@@ -451,6 +451,14 @@ int main() {
         CHECK(!httpsOnlyCfg.http);
         CHECK(httpsOnlyCfg.https);
         CHECK(httpsOnlyCfg.httpsPort == 17445);
+
+        auto defaultBothDoc = JsonDoc::parse(
+            R"({"directNetwork":{"enabled":true,"token":"A3K9M7"}})");
+        auto defaultBothCfg = parseDirectConfig(defaultBothDoc.root(), true);
+        CHECK(defaultBothCfg.http);
+        CHECK(defaultBothCfg.https);
+        CHECK(defaultBothCfg.port == 17444);
+        CHECK(defaultBothCfg.httpsPort == 17445);
 
         auto noneOnDoc = JsonDoc::parse(
             R"({"directNetwork":{"enabled":true,"http":false,"https":false,"port":17444,"httpsPort":17445,"token":"A3K9M7"}})");
@@ -506,7 +514,7 @@ int main() {
         JsonVal offRoot = offDoc.root().view();
         CHECK(!offRoot.boolean("ipv6", true));
         CHECK(offRoot.boolean("http", false));
-        CHECK(!offRoot.boolean("https", true));
+        CHECK(offRoot.boolean("https", false));
         CHECK(offRoot.i32("port", 0) == 17444);
         CHECK(offRoot.i32("httpsPort", 0) == 17445);
         bool offHasIpv6 = false;

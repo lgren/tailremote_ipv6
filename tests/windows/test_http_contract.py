@@ -135,6 +135,7 @@ class HTTPContract(unittest.TestCase):
         return self.request(path, 'POST', h, body, **kw)
     def direct(self, port=None, **fields):
         fields.setdefault('enabled', True)
+        fields.setdefault('https', False)
         if port: fields['port'] = port
         result = self.post('/api/direct', json.dumps(fields).encode())
         self.assertEqual(result[0], 200, result)

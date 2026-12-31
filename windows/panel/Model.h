@@ -35,7 +35,7 @@ struct Snapshot {
     bool directEnabled = false;
     bool directIpv6 = false;
     bool directHttp = true;
-    bool directHttps = false;
+    bool directHttps = true;
     int directPort = 17444;
     int directHttpsPort = 17445;
     std::wstring directToken;
@@ -165,7 +165,7 @@ inline Snapshot fetch(std::optional<bool> setting) {
         s.directEnabled = d.boolean("enabled", false);
         s.directIpv6 = d.boolean("ipv6", false);
         s.directHttp = d.boolean("http", true);
-        s.directHttps = d.boolean("https", false);
+        s.directHttps = d.boolean("https", true);
         s.directPort = d.i32("port", 17444);
         s.directHttpsPort = d.i32("httpsPort", 17445);
         s.directToken = wide(d.str("token"));

@@ -13,7 +13,7 @@ struct DirectConfig {
     bool enabled = false;
     bool ipv6 = false;
     bool http = true;   // serve plain HTTP on `port`
-    bool https = false; // serve HTTPS on `httpsPort`
+    bool https = true;  // serve HTTPS on `httpsPort`
     uint16_t port = kDefaultPort;
     uint16_t httpsPort = kDefaultHttpsPort;
     std::string token;

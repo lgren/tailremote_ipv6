@@ -101,7 +101,7 @@
 
 ### 11. Windows Direct Network 内置 HTTPS 与双端口
 
-- Direct Network 拆成 HTTP / HTTPS 两个可独立开关的监听端口，默认 **17444**（HTTP）与 **17445**（HTTPS）；旧配置里已保存的端口保持不变
+- Direct Network 拆成 HTTP / HTTPS 两个可独立开关的监听端口，默认 **17444**（HTTP）与 **17445**（HTTPS），且默认 **HTTP 与 HTTPS 同时开启**；旧配置里已保存的端口/开关保持不变
 - `TailHTTP` 原生支持 TLS（Windows SChannel，TLS 1.2）；首次开启 HTTPS 时自动生成自签证书并持久化到 `ProgramData\TailRemote\direct-tls.pfx`（SAN 包含本机网卡地址与自定义地址），无需额外程序
 - Direct 鉴权按连接是否 TLS 自动切换 Origin 校验（`http://` / `https://`）并为 Cookie 加 `Secure`；`Request` 增加 `tls` 标记
 - 面板标题后由 `:端口` 改为 `http:<端口>`、`https:<端口>` 两个标签，点击打开设置弹窗：可分别开关 HTTP / HTTPS、修改端口，并说明 HTTPS 自签证书的注意事项
@@ -113,7 +113,7 @@
 
 ## 使用提示
 
-1. 启动 `TailRemote.exe`，打开面板进入 **LAN / VPN** 页；标题后显示 `http:<端口>` 和 `https:<端口>` 两个标签（默认 `http:17444`、`https:17445`）
+1. 启动 `TailRemote.exe`，打开面板进入 **LAN / VPN** 页；标题后显示 `http:<端口>` 和 `https:<端口>` 两个标签（默认 `http:17444`、`https:17445`，两者默认都开启）
 2. 点击任一端口标签打开端口设置：可分别开关 HTTP / HTTPS 并修改各自端口；HTTPS 使用内置 TLS（SChannel）+ 自签证书（`direct-tls.pfx` 生成在 `ProgramData\TailRemote\`），首次访问浏览器会提示证书不受信任，选择继续访问或信任该证书即可
 3. 打开 **IPv6** 开关后，下拉框会列出可用的 IPv6 / IPv4 地址；可在右侧输入框填写自定义 IP/域名
 4. HTTPS 开启时 `复制链接` / 二维码使用 `https://<ip>:<端口>/t/<访问码>`（优先 HTTPS），关闭时使用 `http://...`

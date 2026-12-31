@@ -294,7 +294,7 @@ DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
     }
     cfg.ipv6 = sub.boolean("ipv6", false);
     cfg.http = sub.boolean("http", true);
-    cfg.https = sub.boolean("https", false);
+    cfg.https = sub.boolean("https", true);
     if (!sub["enabled"].isBool()) {
         cfg.enabled = !tailscaleInstalled;
         return cfg;
