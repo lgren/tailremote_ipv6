@@ -128,8 +128,8 @@ bool buildSelfSignedPfx(const std::vector<std::string>& sanHosts, std::vector<BY
     CERT_ALT_NAME_INFO altInfo{};
     altInfo.cAltEntry = static_cast<DWORD>(entries.size());
     altInfo.rgAltEntry = entries.data();
-    CERT_EXTENSION extensions[2]{};
-    DWORD extensionCount = 0;
+    CERT_EXTENSION extensions[1]{};
+    CERT_EXTENSIONS extensionList{};
     void* encodedAlt = nullptr;
     DWORD encodedAltLen = 0;
     if (!entries.empty() &&
@@ -139,7 +139,8 @@ bool buildSelfSignedPfx(const std::vector<std::string>& sanHosts, std::vector<BY
         extensions[0].fCritical = FALSE;
         extensions[0].Value.cbData = encodedAltLen;
         extensions[0].Value.pbData = static_cast<BYTE*>(encodedAlt);
-        extensionCount = 1;
+        extensionList.cExtension = 1;
+        extensionList.rgExtension = extensions;
     }
 
     const std::wstring container = L"TailRemoteDirectTls" + std::to_wstring(GetCurrentProcessId());
@@ -162,7 +163,7 @@ bool buildSelfSignedPfx(const std::vector<std::string>& sanHosts, std::vector<BY
             SYSTEMTIME end = start;
             end.wYear = static_cast<WORD>(end.wYear + 10);
             cert = CertCreateSelfSignCertificate(prov, &subject, 0, &keyProv, &sigAlg, &start, &end,
-                                                 extensionCount ? extensions : nullptr);
+                                                 extensionList.cExtension ? &extensionList : nullptr);
             if (cert) {
                 memStore = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, CERT_STORE_CREATE_NEW_FLAG, nullptr);
                 if (memStore &&
@@ -226,8 +227,9 @@ bool importSelfSignedPfx(const std::vector<BYTE>& data, TlsServer& out) {
     sc.grbitEnabledProtocols = SP_PROT_TLS1_2_SERVER;
     sc.dwFlags = SCH_CRED_NO_SYSTEM_MAPPER;
     TimeStamp expiry{};
-    const SECURITY_STATUS status = AcquireCredentialsHandleW(nullptr, UNISP_NAME_W, SECPKG_CRED_INBOUND, nullptr, &sc,
-                                                             nullptr, nullptr, &out.cred, &expiry);
+    const SECURITY_STATUS status = AcquireCredentialsHandleW(nullptr, const_cast<LPWSTR>(UNISP_NAME_W),
+                                                             SECPKG_CRED_INBOUND, nullptr, &sc, nullptr, nullptr,
+                                                             &out.cred, &expiry);
     if (status != SEC_E_OK) {
         CertFreeCertificateContext(cert);
         CertCloseStore(store, 0);
