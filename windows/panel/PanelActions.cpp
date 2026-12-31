@@ -691,8 +691,7 @@ void activate(int id) {
         sendDirectAction(doc.dump());
         return;
     }
-    case DirPortPill:
-    case DirHttpsPill: {
+    case DirPortPill: {
         openPortPopover();
         return;
     }

@@ -77,7 +77,6 @@ enum ID {
     DirPasswordField = 37,
     DirCustomAddrField = 38,
     DirCopyPasswordBtn = 39,
-    DirHttpsPill = 40,
     StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
     PeersTitle, EmptyLabel, FirstPeer
 };

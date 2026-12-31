@@ -312,16 +312,14 @@ void layout() {
         auto *tf = fmtMono ? fmtMono.Get() : fmtSmall.Get();
         return std::max(58, int(std::ceil(measureTextWidth(controls[id].text, tf) / pillScaleF)) + 14);
     };
-    const int httpPillW = directPillWidth(DirPortPill);
-    const int httpsPillW = directPillWidth(DirHttpsPill);
-    const int titleMaxW = std::max(40, width - 36 - 6 - httpPillW - 6 - httpsPillW - 12 - 38 - 36);
+    const int portPillW = directPillWidth(DirPortPill);
+    const int titleMaxW = std::max(40, width - 36 - 6 - portPillW - 12 - 38 - 36);
     float dirTitleW = std::min(float(titleMaxW), measureTextWidth(controls[DirectTitle].text, fmtHost.Get()) /
                                                     pillScaleF + 6.0f);
     int dirTitleDip = std::max(40, int(std::ceil(dirTitleW)));
     const int dirErrShift = model.directError.empty() ? 0 : 42;
     putScrollable(DirectTitle, 36, cardTop + 14, dirTitleDip, 21);
-    putScrollable(DirPortPill, 36 + dirTitleDip + 6, cardTop + 14, httpPillW, 20);
-    putScrollable(DirHttpsPill, 36 + dirTitleDip + 6 + httpPillW + 6, cardTop + 14, httpsPillW, 20);
+    putScrollable(DirPortPill, 36 + dirTitleDip + 6, cardTop + 14, portPillW, 20);
     putScrollable(DirToggle, width - 36 - 38, cardTop + 22, 38, 22);
     putScrollable(DirectSubtitle, 36, cardTop + 37, width - 122, 18);
     {
@@ -402,7 +400,7 @@ void layout() {
     put(RemoteUnlock, unlockX, height - 35, unlockW, 24);
     put(Login, loginX, height - 35, loginW, 24);
 
-    for (int id : {RemoteUnlock, DirPortPill, DirHttpsPill, DirResetBtn, FooterVersion}) {
+    for (int id : {RemoteUnlock, DirPortPill, DirResetBtn, FooterVersion}) {
         TOOLINFOW tool{sizeof tool};
         tool.hwnd = window;
         tool.uId = id;
@@ -503,7 +501,6 @@ void render(bool forceLayout) {
         set(NoInterface, T(tv::i18n::Key::DirectStatusNoInterface));
         updateTooltipText(RemoteUnlock, T(tv::i18n::Key::RemoteUnlockTooltip));
         updateTooltipText(DirPortPill, T(tv::i18n::Key::DirectPortTooltip));
-        updateTooltipText(DirHttpsPill, T(tv::i18n::Key::DirectPortTooltip));
         updateTooltipText(DirResetBtn, T(tv::i18n::Key::DirectRotateTooltip));
         needLayout = true;
     }
@@ -584,8 +581,8 @@ void render(bool forceLayout) {
     const bool showExpanded = showDirect && model.directEnabled;
     const bool hasDirectErr = !model.directError.empty();
     set(DirectTitle, T(tv::i18n::Key::DirectCardTitle));
-    set(DirPortPill, L"http:" + std::to_wstring(model.directPort));
-    set(DirHttpsPill, L"https:" + std::to_wstring(model.directHttpsPort));
+    set(DirPortPill, L"http:" + std::to_wstring(model.directPort) + L", https:" +
+                         std::to_wstring(model.directHttpsPort));
     std::wstring sub = hasDirectErr        ? T(tv::i18n::Key::AiDirectFailed)
                      : model.directEnabled ? T(tv::i18n::Key::DirectSubtitleActive)
                                            : T(tv::i18n::Key::DirectSubtitleInactive);
@@ -647,7 +644,6 @@ void render(bool forceLayout) {
     showIfChanged(DirToggle, showDirect);
     showIfChanged(DirCopyAiBtn, showDirect && hasDirectErr);
     showIfChanged(DirPortPill, showDirect);
-    showIfChanged(DirHttpsPill, showDirect);
     showIfChanged(DirIpv6Toggle, showExpanded);
     showIfChanged(DirCustomAddrField, showExpanded);
     showIfChanged(DirAddrCombo, showExpanded && !model.directAddresses.empty());
@@ -662,7 +658,6 @@ void render(bool forceLayout) {
     enableIfChanged(DirToggle, model.reachable);
     enableIfChanged(DirCopyAiBtn, showDirect && hasDirectErr);
     enableIfChanged(DirPortPill, model.reachable);
-    enableIfChanged(DirHttpsPill, model.reachable);
     enableIfChanged(DirIpv6Toggle, showExpanded && model.reachable);
     enableIfChanged(DirCustomAddrField, showExpanded && model.reachable);
     enableIfChanged(DirCopyBtn, showExpanded && !share.empty());

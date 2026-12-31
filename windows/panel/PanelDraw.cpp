@@ -58,8 +58,8 @@ static void drawControl(int id) {
         drawText(L"IPv6", fmtRegular.Get(), 0.0f, 0.0f, std::max(0.0f, float(bw) - swW - pxf(4.0f)),
                  float(bh), enabled ? ink : muted);
         drawToggleSwitch(float(bw) - swW, pxf(2.0f), swW, swH, model.directIpv6 ? 1.0f : 0.0f, hot, enabled);
-    } else if (id == DirPortPill || id == DirHttpsPill) {
-        auto text = controls[id].text;
+    } else if (id == DirPortPill) {
+        auto text = controls[DirPortPill].text;
         auto *tf = fmtMono ? fmtMono.Get() : fmtSmall.Get();
         float tw = measureTextWidth(text, tf);
         float pillW = std::min(float(bw), tw + pxf(14.0f));
@@ -628,7 +628,7 @@ void paint() {
         rt->PushAxisAlignedClip(D2D1::RectF(0, float(px(82)-scrollY), float(client.right),
                                             pxf(82 + cardH)-scrollY), D2D1_ANTIALIAS_MODE_ALIASED);
         for (int id : {HostLabel, HintLabel, Copy, QR, TsOpenConsole, TsGetTailscale, TsCopyAiBtn, DirectTitle, DirToggle,
-                       DirectSubtitle, DirCopyAiBtn, DirPortPill, DirHttpsPill, DirIpv6Toggle, DirCustomAddrField, DirAddrCombo,
+                       DirectSubtitle, DirCopyAiBtn, DirPortPill, DirIpv6Toggle, DirCustomAddrField, DirAddrCombo,
                        NoInterface, DirCopyBtn, DirCopyCodeBtn, DirResetBtn, DirPasswordField, DirCopyPasswordBtn,
                        DirQrBtn})
             drawControl(id);
