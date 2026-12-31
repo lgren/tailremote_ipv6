@@ -270,6 +270,9 @@ struct TlsConn {
     SOCKET socket = INVALID_SOCKET;
     CtxtHandle ctx{};
     bool ctxValid = false;
+    ULONG headerSize = 0;
+    ULONG trailerSize = 0;
+    ULONG maxMessage = 0;
     std::vector<char> cipher;
     std::vector<char> plain;
     size_t plainOffset = 0;
@@ -313,7 +316,7 @@ struct TlsConn {
             const SECURITY_STATUS ss = AcceptSecurityContext(
                 &srv.cred, ctxValid ? &ctx : nullptr, &inDesc,
                 ASC_REQ_ALLOCATE_MEMORY | ASC_REQ_CONFIDENTIALITY | ASC_REQ_SEQUENCE_DETECT |
-                    ASC_REQ_REPLAY_DETECT | ASC_REQ_EXTENDED_ERROR,
+                    ASC_REQ_REPLAY_DETECT | ASC_REQ_EXTENDED_ERROR | ASC_REQ_STREAM,
                 0, &ctx, &outDesc, &attrs, nullptr);
             bool sentOk = true;
             if (outBuf.pvBuffer) {
@@ -337,7 +340,17 @@ struct TlsConn {
                 } else {
                     cipher.clear();
                 }
-                if (ss == SEC_E_OK) return true;
+                if (ss == SEC_E_OK) {
+                    SecPkgContext_StreamSizes sizes{};
+                    if (QueryContextAttributesW(&ctx, SECPKG_ATTR_STREAM_SIZES, &sizes) != SEC_E_OK ||
+                        sizes.cbMaximumMessage == 0) {
+                        return false;
+                    }
+                    headerSize = sizes.cbHeader;
+                    trailerSize = sizes.cbTrailer;
+                    maxMessage = sizes.cbMaximumMessage;
+                    return true;
+                }
                 if (cipher.empty() && !recvMore()) return false;
                 continue;
             }
@@ -347,14 +360,16 @@ struct TlsConn {
     bool fillPlain() {
         for (;;) {
             if (!cipher.empty()) {
-                SecBuffer bufs[2];
+                SecBuffer bufs[4];
                 bufs[0].BufferType = SECBUFFER_DATA;
                 bufs[0].cbBuffer = static_cast<ULONG>(cipher.size());
                 bufs[0].pvBuffer = cipher.data();
-                bufs[1].BufferType = SECBUFFER_EMPTY;
-                bufs[1].cbBuffer = 0;
-                bufs[1].pvBuffer = nullptr;
-                SecBufferDesc desc{SECBUFFER_VERSION, 2, bufs};
+                for (int i = 1; i < 4; ++i) {
+                    bufs[i].BufferType = SECBUFFER_EMPTY;
+                    bufs[i].cbBuffer = 0;
+                    bufs[i].pvBuffer = nullptr;
+                }
+                SecBufferDesc desc{SECBUFFER_VERSION, 4, bufs};
                 ULONG qop = 0;
                 const SECURITY_STATUS ss = DecryptMessage(&ctx, &desc, 0, &qop);
                 if (ss == SEC_E_INCOMPLETE_MESSAGE) {
@@ -365,21 +380,25 @@ struct TlsConn {
                     continue;
                 }
                 if (ss == SEC_E_OK || ss == SEC_I_CONTEXT_EXPIRED) {
-                    size_t extraLen = 0;
-                    const char* dataPtr = nullptr;
-                    size_t dataLen = 0;
-                    for (int i = 0; i < 2; ++i) {
-                        if (bufs[i].BufferType == SECBUFFER_DATA && bufs[i].cbBuffer > 0) {
-                            dataPtr = static_cast<const char*>(bufs[i].pvBuffer);
-                            dataLen = bufs[i].cbBuffer;
-                        } else if (bufs[i].BufferType == SECBUFFER_EXTRA) {
-                            extraLen = bufs[i].cbBuffer;
+                    size_t extraOffset = cipher.size();
+                    for (int i = 0; i < 4; ++i) {
+                        if (bufs[i].BufferType == SECBUFFER_DATA && bufs[i].cbBuffer > 0 && bufs[i].pvBuffer) {
+                            const char* p = static_cast<const char*>(bufs[i].pvBuffer);
+                            plain.insert(plain.end(), p, p + bufs[i].cbBuffer);
+                        } else if (bufs[i].BufferType == SECBUFFER_EXTRA && bufs[i].cbBuffer > 0) {
+                            const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(cipher.data());
+                            const std::uintptr_t p = reinterpret_cast<std::uintptr_t>(bufs[i].pvBuffer);
+                            if (p >= base && p <= base + cipher.size()) {
+                                extraOffset = static_cast<size_t>(p - base);
+                            } else if (bufs[i].cbBuffer <= cipher.size()) {
+                                extraOffset = cipher.size() - bufs[i].cbBuffer;
+                            }
                         }
                     }
-                    if (dataPtr && dataLen > 0) plain.insert(plain.end(), dataPtr, dataPtr + dataLen);
-                    if (extraLen > 0 && extraLen <= cipher.size()) {
-                        std::memmove(cipher.data(), cipher.data() + (cipher.size() - extraLen), extraLen);
-                        cipher.resize(extraLen);
+                    if (extraOffset < cipher.size()) {
+                        const size_t remain = cipher.size() - extraOffset;
+                        std::memmove(cipher.data(), cipher.data() + extraOffset, remain);
+                        cipher.resize(remain);
                     } else {
                         cipher.clear();
                     }
@@ -414,25 +433,27 @@ struct TlsConn {
         return static_cast<int>(n);
     }
     bool write(std::string_view data) {
-        constexpr size_t kHeadroom = 128;
-        constexpr size_t kChunk = 12000;
-        // Schannel writes the TLS record header/trailer around the data buffer in place.
-        std::vector<char> scratch(kHeadroom + kChunk + 128);
+        if (maxMessage == 0) return false;
+        std::vector<char> header(headerSize);
+        std::vector<char> payload(maxMessage);
+        std::vector<char> trailer(trailerSize);
         while (!data.empty()) {
-            const size_t chunk = std::min<size_t>(data.size(), kChunk);
-            char* payload = scratch.data() + kHeadroom;
-            std::memcpy(payload, data.data(), chunk);
-            SecBuffer bufs[3];
-            bufs[0].BufferType = SECBUFFER_EMPTY;
-            bufs[0].cbBuffer = 0;
-            bufs[0].pvBuffer = nullptr;
+            const size_t chunk = std::min<size_t>(data.size(), maxMessage);
+            std::memcpy(payload.data(), data.data(), chunk);
+            SecBuffer bufs[4];
+            bufs[0].BufferType = SECBUFFER_STREAM_HEADER;
+            bufs[0].cbBuffer = headerSize;
+            bufs[0].pvBuffer = header.data();
             bufs[1].BufferType = SECBUFFER_DATA;
             bufs[1].cbBuffer = static_cast<ULONG>(chunk);
-            bufs[1].pvBuffer = payload;
-            bufs[2].BufferType = SECBUFFER_EMPTY;
-            bufs[2].cbBuffer = 0;
-            bufs[2].pvBuffer = nullptr;
-            SecBufferDesc desc{SECBUFFER_VERSION, 3, bufs};
+            bufs[1].pvBuffer = payload.data();
+            bufs[2].BufferType = SECBUFFER_STREAM_TRAILER;
+            bufs[2].cbBuffer = trailerSize;
+            bufs[2].pvBuffer = trailer.data();
+            bufs[3].BufferType = SECBUFFER_EMPTY;
+            bufs[3].cbBuffer = 0;
+            bufs[3].pvBuffer = nullptr;
+            SecBufferDesc desc{SECBUFFER_VERSION, 4, bufs};
             if (EncryptMessage(&ctx, 0, &desc, 0) != SEC_E_OK) return false;
             for (int i = 0; i < 3; ++i) {
                 if (bufs[i].cbBuffer > 0 && bufs[i].pvBuffer) {
