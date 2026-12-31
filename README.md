@@ -4,7 +4,7 @@
 
 - 本仓库：<https://github.com/lgren/tailremote_ipv6>
 - 原版项目：<https://github.com/LewisOrton/tailremote>
-- 当前版本：**`2.5.1-ipv6`**
+- 当前版本：**`2.5.1.2`**
 
 > 原版是一款 0.5 MB 级的原生远程桌面被控端（macOS / Windows / Linux），通过 Tailscale 或 LAN 直连，用任意浏览器作为查看端，P2P WebRTC 串流 120fps 硬件 HEVC。本分支只在其基础上做增量改造，核心架构、协议与绝大部分功能仍来自原版。
 
@@ -80,7 +80,7 @@
 
 ### 8. Windows 更新清单改为本仓库
 
-- 仓库根目录新增 `latest.json`，当前版本 `2.5.1-ipv6`
+- 仓库根目录新增 `latest.json`，当前版本 `2.5.1.2`
 - Windows 更新检查地址改为：
   `https://raw.githubusercontent.com/lgren/tailremote_ipv6/main/latest.json`
 - 不再提示升级到官方 2.5.1，也不会被官方安装包覆盖掉本分支的 IPv6 改动
@@ -88,9 +88,9 @@
 
 ### 9. 版本号
 
-- Windows / Linux / macOS 默认版本与 `latest.json` 统一为 **`2.5.1-ipv6`**
-- Windows exe 的 `FileVersion` / `ProductVersion` 会显示 `2.5.1-ipv6`（面板、CLI `tailremote status`、安装器均能读到）
-- 产物名如：`TailRemote-2.5.1-ipv6-windows-x64-setup.exe`、`TailRemote-2.5.1-ipv6-windows-x64.zip`
+- Windows / Linux / macOS 默认版本与 `latest.json` 统一为 **`2.5.1.2`**（不再使用 `2.5.1-ipv6`）
+- Windows exe 的 `FileVersion` / `ProductVersion` 会显示 `2.5.1.2`（面板、CLI `tailremote status`、安装器均能读到）
+- 产物名统一为 `TailRemote-ipv6-<版本>-windows-x64-...`，如：`TailRemote-ipv6-2.5.1.2-windows-x64-setup.exe`、`TailRemote-ipv6-2.5.1.2-windows-x64.zip`
 
 ### 10. 测试与文档
 

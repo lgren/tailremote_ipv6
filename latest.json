@@ -1,6 +1,6 @@
 {
-  "version": "2.5.1-ipv6",
-  "pubDate": "2026-12-29",
-  "notes": "TailRemote 2.5.1 IPv6 custom build (lgren/tailremote_ipv6). No automatic update is published for this fork; download builds from GitHub Actions artifacts or the Releases page.",
+  "version": "2.5.1.2",
+  "pubDate": "2026-12-31",
+  "notes": "TailRemote ipv6 2.5.1.2 (lgren/tailremote_ipv6). Built-in HTTPS (SChannel, self-signed cert) with separate HTTP/HTTPS ports (defaults 17444/17445, both enabled) and combined port pill; IPv6 Direct Network support. No automatic update is published for this fork; download Windows builds from the Releases page.",
   "platforms": {}
 }
