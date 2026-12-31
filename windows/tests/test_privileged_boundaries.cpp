@@ -318,6 +318,8 @@ int main() {
         CHECK(!isOwnedFirewallRuleName(L""));
 
         CHECK(formatDirectTcpLocalPorts(7444) == L"7444");
+        CHECK(formatDirectTcpLocalPorts(17444) == L"17444");
+        CHECK(formatDirectTcpLocalPorts(17445) == L"17445");
         CHECK(formatDirectTcpLocalPorts(0).empty());
         CHECK(formatDirectTcpLocalPorts(80).empty());
 

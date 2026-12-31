@@ -77,10 +77,11 @@ enum ID {
     DirPasswordField = 37,
     DirCustomAddrField = 38,
     DirCopyPasswordBtn = 39,
+    DirHttpsPill = 40,
     StatusLabel, SectionLabel, HostLabel, HintLabel, DirectTitle, DirectSubtitle, NoInterface,
     PeersTitle, EmptyLabel, FirstPeer
 };
-enum PortPopID { PortEdit = 151, PortApply = 152 };
+enum PortPopID { PortEdit = 151, PortApply = 152, PortEditHttps = 153 };
 enum VddID { VddInstall = 301, VddCancel = 302 };
 
 enum class ShareTab { Tailscale, Direct };
@@ -124,10 +125,14 @@ struct ThemeState {
 
 struct DialogState {
     HWND portWindow = nullptr, portEdit = nullptr, portApplyBtn = nullptr;
+    HWND portEditHttps = nullptr;
     HFONT portMonoFont = nullptr;
     std::wstring portHintText;
     bool portHintError = false;
     bool portApplying = false;
+    bool portHttpOn = true;
+    bool portHttpsOn = false;
+    int portToggleHot = 0; // 0 none, 1 HTTP, 2 HTTPS
 
     HWND directPasswordEdit = nullptr;
     HWND directCustomEdit = nullptr;

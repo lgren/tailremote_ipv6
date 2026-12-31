@@ -6,12 +6,15 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace tv::http {
+struct TlsConn;
+struct TlsServer;
 class TransferPacer {
 public:
     void sessionStarted();
@@ -35,6 +38,7 @@ using Fields = tv::FlatMap<std::string, std::string>;
 struct Request {
     std::string method, path, segment, body, remote_addr;
     int remote_port{};
+    bool tls{};
     uint64_t contentLength{};
     Fields headers, params;
     bool has_header(std::string_view key) const;
@@ -74,13 +78,17 @@ public:
     void mount(const std::wstring& path);
     int bind_to_any_port(const char* address) { return bind(address, 0); }
     bool bind_to_port(const char* address, int port) { return bind(address, port) > 0; }
+    // Serves HTTPS on this listener. Generates and reuses a self-signed PFX at pfxPath when missing.
+    bool enableTls(const std::wstring& pfxPath, const std::vector<std::string>& sanHosts = {});
+    bool tlsEnabled() const { return tls_ != nullptr; }
     void listen_after_bind();
     void stop();
 private:
     struct Route { std::string method, path; Handler handler; StreamHandler stream; };
     int bind(const char*, int);
-    void serve(SOCKET, std::string, int);
+    void serve(SOCKET, std::string, int, TlsConn* tls);
     bool staticFile(const std::string&, Response&) const;
+    std::unique_ptr<TlsServer> tls_;
     std::wstring root;
     std::vector<Route> routes;
     PreRoute pre;

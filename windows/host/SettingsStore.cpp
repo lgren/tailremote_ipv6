@@ -567,6 +567,12 @@ bool isValidLocalKey(std::string_view key) {
     return true;
 }
 
+std::wstring settingsDirectory() {
+    auto settingsPath = resolveSettingsPath();
+    if (settingsPath.empty()) return {};
+    return fs::parentPath(settingsPath);
+}
+
 std::wstring defaultLocalKeyPath() {
     auto settingsPath = resolveSettingsPath();
     if (settingsPath.empty()) return {};

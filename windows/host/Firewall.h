@@ -11,7 +11,8 @@ std::wstring formatDirectTcpLocalPorts(uint16_t port);
 bool firewallLocalPortsMatch(std::wstring_view actual, std::wstring_view expected);
 
 bool ensureFirewallRules(const std::wstring& programPath = {},
-                         std::optional<uint16_t> directTcpPort = std::nullopt);
+                         std::optional<uint16_t> directTcpPort = std::nullopt,
+                         std::optional<uint16_t> directHttpsPort = std::nullopt);
 bool requestElevatedFirewallSync();
 bool removeFirewallRules();
 

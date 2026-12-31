@@ -34,7 +34,10 @@ struct Snapshot {
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
     bool directEnabled = false;
     bool directIpv6 = false;
-    int directPort = 7444;
+    bool directHttp = true;
+    bool directHttps = false;
+    int directPort = 17444;
+    int directHttpsPort = 17445;
     std::wstring directToken;
     std::wstring directPassword;
     std::wstring directCustomAddress;
@@ -161,7 +164,10 @@ inline Snapshot fetch(std::optional<bool> setting) {
     if (auto d = status["direct"]; d.isObject()) {
         s.directEnabled = d.boolean("enabled", false);
         s.directIpv6 = d.boolean("ipv6", false);
-        s.directPort = d.i32("port", 7444);
+        s.directHttp = d.boolean("http", true);
+        s.directHttps = d.boolean("https", false);
+        s.directPort = d.i32("port", 17444);
+        s.directHttpsPort = d.i32("httpsPort", 17445);
         s.directToken = wide(d.str("token"));
         s.directPassword = wide(d.str("password"));
         s.directCustomAddress = wide(d.str("customAddress"));

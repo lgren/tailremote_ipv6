@@ -229,19 +229,32 @@ bool firewallLocalPortsMatch(std::wstring_view actual, std::wstring_view expecte
     return _wcsicmp(act.c_str(), exp.c_str()) == 0;
 }
 
-bool ensureFirewallRules(const std::wstring& programPath, std::optional<uint16_t> directTcpPort) {
+bool ensureFirewallRules(const std::wstring& programPath,
+                         std::optional<uint16_t> directTcpPort,
+                         std::optional<uint16_t> directHttpsPort) {
     if (!isProcessElevated()) return false;
     std::wstring target = fs::normalize(programPath.empty() ? currentExePath() : programPath);
     if (target.empty()) return false;
 
     uint16_t tcpPort = 0;
+    uint16_t httpsPort = 0;
     if (directTcpPort.has_value()) {
         tcpPort = isValidDirectPort(*directTcpPort) ? *directTcpPort : 0;
+        if (directHttpsPort.has_value() && isValidDirectPort(*directHttpsPort)) {
+            httpsPort = *directHttpsPort;
+        }
     } else {
         const auto cfg = loadDirectConfig();
-        if (cfg.enabled && isValidDirectPort(cfg.port)) tcpPort = cfg.port;
+        if (cfg.enabled && cfg.http && isValidDirectPort(cfg.port)) tcpPort = cfg.port;
+        if (cfg.enabled && cfg.https && isValidDirectPort(cfg.httpsPort)) httpsPort = cfg.httpsPort;
     }
-    const std::wstring tcpPortStr = formatDirectTcpLocalPorts(tcpPort);
+    if (httpsPort == tcpPort) httpsPort = 0;
+    std::wstring tcpPortStr;
+    if (tcpPort) tcpPortStr = formatDirectTcpLocalPorts(tcpPort);
+    if (httpsPort) {
+        if (!tcpPortStr.empty()) tcpPortStr += L",";
+        tcpPortStr += formatDirectTcpLocalPorts(httpsPort);
+    }
 
     ComScope com;
     if (!com.ok) return false;

@@ -8,10 +8,14 @@
 namespace tv {
 
 struct DirectConfig {
-    static constexpr uint16_t kDefaultPort = 7444;
+    static constexpr uint16_t kDefaultPort = 17444;
+    static constexpr uint16_t kDefaultHttpsPort = 17445;
     bool enabled = false;
     bool ipv6 = false;
+    bool http = true;   // serve plain HTTP on `port`
+    bool https = false; // serve HTTPS on `httpsPort`
     uint16_t port = kDefaultPort;
+    uint16_t httpsPort = kDefaultHttpsPort;
     std::string token;
     std::string password; // optional user-defined Direct Network password
     std::string customAddress; // optional custom IP or domain advertised in share links
@@ -50,9 +54,9 @@ std::string resolveDirectHostIP(const std::string& hostHeader,
                                 const std::string& clientIP,
                                 const std::vector<DirectInterface>& active,
                                 const std::vector<DirectInterface>& linkLocal);
-std::string directBaseURL(const std::string& ip, uint16_t port);
-std::string directShareURL(const std::string& ip, uint16_t port, const std::string& token);
-std::string directQRURL(const std::string& ip, uint16_t port, const std::string& token);
+std::string directBaseURL(const std::string& ip, uint16_t port, bool https = false);
+std::string directShareURL(const std::string& ip, uint16_t port, const std::string& token, bool https = false);
+std::string directQRURL(const std::string& ip, uint16_t port, const std::string& token, bool https = false);
 void writeDirectStatus(MutJsonVal out, const DirectConfig& cfg, const std::string& error, bool includeToken);
 MutJsonDoc directStatusDoc(const DirectConfig& cfg, const std::string& error, bool includeToken);
 

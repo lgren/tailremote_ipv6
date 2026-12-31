@@ -293,6 +293,8 @@ DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
         return cfg;
     }
     cfg.ipv6 = sub.boolean("ipv6", false);
+    cfg.http = sub.boolean("http", true);
+    cfg.https = sub.boolean("https", false);
     if (!sub["enabled"].isBool()) {
         cfg.enabled = !tailscaleInstalled;
         return cfg;
@@ -300,6 +302,13 @@ DirectConfig parseDirectConfig(JsonVal root, bool tailscaleInstalled) {
     cfg.enabled = sub.boolean("enabled", false);
     int port = sub.i32("port", int(DirectConfig::kDefaultPort));
     cfg.port = isValidDirectPort(port) ? static_cast<uint16_t>(port) : DirectConfig::kDefaultPort;
+    int httpsPort = sub.i32("httpsPort", int(DirectConfig::kDefaultHttpsPort));
+    cfg.httpsPort = isValidDirectPort(httpsPort) ? static_cast<uint16_t>(httpsPort) : DirectConfig::kDefaultHttpsPort;
+    if (cfg.port == cfg.httpsPort) {
+        cfg.httpsPort = cfg.port == DirectConfig::kDefaultHttpsPort ? DirectConfig::kDefaultPort
+                                                                    : DirectConfig::kDefaultHttpsPort;
+    }
+    if (!cfg.http && !cfg.https) cfg.http = true;
     cfg.token = sub.str("token");
     cfg.password = sub.str("password");
     if (!cfg.password.empty() && !isValidDirectPassword(cfg.password)) cfg.password.clear();
@@ -318,7 +327,10 @@ bool saveDirectConfig(const DirectConfig& cfg, std::string* err) {
         auto sub = root.addObj("directNetwork");
         sub.set("enabled", cfg.enabled)
            .set("ipv6", cfg.ipv6)
+           .set("http", cfg.http)
+           .set("https", cfg.https)
            .set("port", cfg.port)
+           .set("httpsPort", cfg.httpsPort)
            .set("token", cfg.token)
            .set("password", cfg.password)
            .set("customAddress", cfg.customAddress);
@@ -547,25 +559,33 @@ std::string resolveDirectHostIP(const std::string& hostHeader, const std::string
     return resolveDirectHostIP(hostHeader, clientIP, lists.active, lists.linkLocal);
 }
 
-std::string directBaseURL(const std::string& ip, uint16_t port) {
-    return "http://" + directURLHost(ip) + ":" + std::to_string(port);
+std::string directBaseURL(const std::string& ip, uint16_t port, bool https) {
+    return std::string(https ? "https://" : "http://") + directURLHost(ip) + ":" + std::to_string(port);
 }
 
-std::string directShareURL(const std::string& ip, uint16_t port, const std::string& token) {
+std::string directShareURL(const std::string& ip, uint16_t port, const std::string& token, bool https) {
     const std::string authority = directURLHost(ip) + ":" + std::to_string(port);
-    return "http://" + authority + "/t/" + urlEncodePath(token);
+    return std::string(https ? "https://" : "http://") + authority + "/t/" + urlEncodePath(token);
 }
 
-std::string directQRURL(const std::string& ip, uint16_t port, const std::string& token) {
+std::string directQRURL(const std::string& ip, uint16_t port, const std::string& token, bool https) {
+    const std::string scheme = https ? "HTTPS://" : "HTTP://";
     if (isShortDirectToken(token)) {
-        return "HTTP://" + directURLHost(ip) + ":" + std::to_string(port) + "/T/" + token;
+        return scheme + directURLHost(ip) + ":" + std::to_string(port) + "/T/" + token;
     }
-    return "HTTP://" + directURLHost(ip) + ":" + std::to_string(port) + "/t/" + urlEncodePath(token);
+    return scheme + directURLHost(ip) + ":" + std::to_string(port) + "/t/" + urlEncodePath(token);
 }
 
 void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::string& error, bool includeToken) {
     auto ifaces = listDirectInterfaces();
-    payload.set("enabled", cfg.enabled).set("ipv6", cfg.ipv6).set("port", cfg.port);
+    const bool useHttps = cfg.https;
+    const uint16_t urlPort = useHttps ? cfg.httpsPort : cfg.port;
+    payload.set("enabled", cfg.enabled)
+           .set("ipv6", cfg.ipv6)
+           .set("http", cfg.http)
+           .set("https", cfg.https)
+           .set("port", cfg.port)
+           .set("httpsPort", cfg.httpsPort);
     auto addresses = payload.addArr("addresses");
     std::vector<std::string> shareUrls;
     auto addAddressRow = [&](const std::string& interfaceName, const std::string& address, const std::string& label) {
@@ -573,11 +593,11 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
         row.set("interface", interfaceName)
            .set("address", address)
            .set("label", label)
-           .set("url", directBaseURL(address, cfg.port));
+           .set("url", directBaseURL(address, urlPort, useHttps));
         if (includeToken && !cfg.token.empty()) {
-            auto share = directShareURL(address, cfg.port, cfg.token);
+            auto share = directShareURL(address, urlPort, cfg.token, useHttps);
             row.set("shareUrl", share);
-            row.set("qrUrl", directQRURL(address, cfg.port, cfg.token));
+            row.set("qrUrl", directQRURL(address, urlPort, cfg.token, useHttps));
             shareUrls.push_back(std::move(share));
         }
     };

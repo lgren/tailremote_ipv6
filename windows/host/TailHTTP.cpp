@@ -1,13 +1,444 @@
 #include "TailHTTP.h"
 #include "WinFs.h"
 #include <ws2tcpip.h>
+#ifndef SECURITY_WIN32
+#define SECURITY_WIN32
+#endif
+#include <wincrypt.h>
+#include <sspi.h>
+#include <schannel.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstring>
+#include <memory>
 #include <thread>
 
 namespace tv::http {
+
+namespace {
+
+bool readWholeFile(const std::wstring& path, std::vector<BYTE>& out) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz{};
+    bool ok = GetFileSizeEx(f, &sz) && sz.QuadPart > 0 && sz.QuadPart <= 4 * 1024 * 1024;
+    if (ok) {
+        out.resize(static_cast<size_t>(sz.QuadPart));
+        size_t done = 0;
+        while (done < out.size()) {
+            DWORD got = 0;
+            if (!ReadFile(f, out.data() + done, static_cast<DWORD>(out.size() - done), &got, nullptr) || got == 0) {
+                ok = false;
+                break;
+            }
+            done += got;
+        }
+    }
+    CloseHandle(f);
+    return ok;
+}
+
+bool writeWholeFile(const std::wstring& path, const std::vector<BYTE>& data) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    const bool ok = WriteFile(f, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) &&
+                    written == data.size();
+    CloseHandle(f);
+    return ok;
+}
+
+std::wstring widenAscii(const std::string& s) {
+    std::wstring out;
+    out.reserve(s.size());
+    for (unsigned char c : s) out.push_back(static_cast<wchar_t>(c));
+    return out;
+}
+
+bool buildSelfSignedPfx(const std::vector<std::string>& sanHosts, std::vector<BYTE>& pfxOut) {
+    std::vector<BYTE> subjectBuf;
+    {
+        DWORD len = 0;
+        if (!CertStrToNameW(X509_ASN_ENCODING, L"CN=TailRemote Direct", CERT_X500_NAME_STR, nullptr, nullptr, &len,
+                            nullptr) || len == 0) {
+            return false;
+        }
+        subjectBuf.resize(len);
+        if (!CertStrToNameW(X509_ASN_ENCODING, L"CN=TailRemote Direct", CERT_X500_NAME_STR, nullptr,
+                            subjectBuf.data(), &len, nullptr)) {
+            return false;
+        }
+        subjectBuf.resize(len);
+    }
+    CERT_NAME_BLOB subject{static_cast<DWORD>(subjectBuf.size()), subjectBuf.data()};
+
+    struct AltStorage {
+        std::wstring dns;
+        std::array<BYTE, 16> ip{};
+        DWORD ipLen = 0;
+        bool isIp = false;
+    };
+    std::vector<AltStorage> storage;
+    std::vector<std::string> seen;
+    auto addAlt = [&](const std::string& raw) {
+        if (raw.empty()) return;
+        std::string host = raw;
+        if (host.size() >= 2 && host.front() == '[' && host.back() == ']') {
+            host = host.substr(1, host.size() - 2);
+        }
+        if (host.empty() || std::find(seen.begin(), seen.end(), host) != seen.end()) return;
+        seen.push_back(host);
+        AltStorage s;
+        in_addr v4{};
+        in6_addr v6{};
+        if (InetPtonA(AF_INET, host.c_str(), &v4) == 1) {
+            std::memcpy(s.ip.data(), &v4, 4);
+            s.ipLen = 4;
+            s.isIp = true;
+        } else if (InetPtonA(AF_INET6, host.c_str(), &v6) == 1) {
+            std::memcpy(s.ip.data(), &v6, 16);
+            s.ipLen = 16;
+            s.isIp = true;
+        } else {
+            s.dns = widenAscii(host);
+        }
+        storage.push_back(std::move(s));
+    };
+    addAlt("localhost");
+    addAlt("127.0.0.1");
+    addAlt("::1");
+    for (const auto& h : sanHosts) addAlt(h);
+
+    std::vector<CERT_ALT_NAME_ENTRY> entries;
+    entries.reserve(storage.size());
+    for (auto& s : storage) {
+        CERT_ALT_NAME_ENTRY e{};
+        if (s.isIp) {
+            e.dwAltNameChoice = CERT_ALT_NAME_IP_ADDRESS;
+            e.IPAddress.cbData = s.ipLen;
+            e.IPAddress.pbData = s.ip.data();
+        } else {
+            e.dwAltNameChoice = CERT_ALT_NAME_DNS_NAME;
+            e.pwszDNSName = s.dns.data();
+        }
+        entries.push_back(e);
+    }
+    CERT_ALT_NAME_INFO altInfo{};
+    altInfo.cAltEntry = static_cast<DWORD>(entries.size());
+    altInfo.rgAltEntry = entries.data();
+    CERT_EXTENSION extensions[2]{};
+    DWORD extensionCount = 0;
+    void* encodedAlt = nullptr;
+    DWORD encodedAltLen = 0;
+    if (!entries.empty() &&
+        CryptEncodeObjectEx(X509_ASN_ENCODING, X509_ALTERNATE_NAME, &altInfo, CRYPT_ENCODE_ALLOC_FLAG, nullptr,
+                            &encodedAlt, &encodedAltLen)) {
+        extensions[0].pszObjId = const_cast<char*>(szOID_SUBJECT_ALT_NAME2);
+        extensions[0].fCritical = FALSE;
+        extensions[0].Value.cbData = encodedAltLen;
+        extensions[0].Value.pbData = static_cast<BYTE*>(encodedAlt);
+        extensionCount = 1;
+    }
+
+    const std::wstring container = L"TailRemoteDirectTls" + std::to_wstring(GetCurrentProcessId());
+    HCRYPTPROV prov = 0;
+    HCRYPTKEY key = 0;
+    PCCERT_CONTEXT cert = nullptr;
+    HCERTSTORE memStore = nullptr;
+    bool ok = false;
+    if (CryptAcquireContextW(&prov, container.c_str(), MS_ENH_RSA_AES_PROV_W, PROV_RSA_AES, CRYPT_NEWKEYSET)) {
+        if (CryptGenKey(prov, AT_KEYEXCHANGE, (2048u << 16) | CRYPT_EXPORTABLE, &key)) {
+            CRYPT_KEY_PROV_INFO keyProv{};
+            keyProv.pwszContainerName = const_cast<LPWSTR>(container.c_str());
+            keyProv.pwszProvName = const_cast<LPWSTR>(MS_ENH_RSA_AES_PROV_W);
+            keyProv.dwProvType = PROV_RSA_AES;
+            keyProv.dwKeySpec = AT_KEYEXCHANGE;
+            CRYPT_ALGORITHM_IDENTIFIER sigAlg{};
+            sigAlg.pszObjId = const_cast<char*>(szOID_RSA_SHA256RSA);
+            SYSTEMTIME start{};
+            GetSystemTime(&start);
+            SYSTEMTIME end = start;
+            end.wYear = static_cast<WORD>(end.wYear + 10);
+            cert = CertCreateSelfSignCertificate(prov, &subject, 0, &keyProv, &sigAlg, &start, &end,
+                                                 extensionCount ? extensions : nullptr);
+            if (cert) {
+                memStore = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, CERT_STORE_CREATE_NEW_FLAG, nullptr);
+                if (memStore &&
+                    CertAddCertificateContextToStore(memStore, cert, CERT_STORE_ADD_REPLACE_EXISTING, nullptr)) {
+                    CRYPT_DATA_BLOB blob{};
+                    (void)PFXExportCertStoreEx(memStore, &blob, L"", nullptr, EXPORT_PRIVATE_KEYS);
+                    if (blob.cbData > 0) {
+                        pfxOut.resize(blob.cbData);
+                        blob.pbData = pfxOut.data();
+                        ok = PFXExportCertStoreEx(memStore, &blob, L"", nullptr, EXPORT_PRIVATE_KEYS) != FALSE;
+                        if (ok) pfxOut.resize(blob.cbData);
+                    }
+                }
+            }
+        }
+    }
+    if (cert) CertFreeCertificateContext(cert);
+    if (memStore) CertCloseStore(memStore, 0);
+    if (key) CryptDestroyKey(key);
+    if (prov) {
+        CryptReleaseContext(prov, 0);
+        HCRYPTPROV del = 0;
+        if (CryptAcquireContextW(&del, container.c_str(), MS_ENH_RSA_AES_PROV_W, PROV_RSA_AES, CRYPT_DELETEKEYSET) &&
+            del) {
+            CryptReleaseContext(del, 0);
+        }
+    }
+    if (encodedAlt) LocalFree(encodedAlt);
+    return ok;
+}
+
+} // namespace
+
+struct TlsServer {
+    CredHandle cred{};
+    bool credValid = false;
+    HCERTSTORE store = nullptr;
+    PCCERT_CONTEXT cert = nullptr;
+    ~TlsServer() {
+        if (credValid) FreeCredentialsHandle(&cred);
+        if (cert) CertFreeCertificateContext(cert);
+        if (store) CertCloseStore(store, 0);
+    }
+};
+
+namespace {
+
+bool importSelfSignedPfx(const std::vector<BYTE>& data, TlsServer& out) {
+    CRYPT_DATA_BLOB blob{static_cast<DWORD>(data.size()), const_cast<BYTE*>(data.data())};
+    HCERTSTORE store = PFXImportCertStore(&blob, L"", PKCS12_NO_PERSIST_KEY);
+    if (!store) return false;
+    PCCERT_CONTEXT cert = CertEnumCertificatesInStore(store, nullptr);
+    if (!cert) {
+        CertCloseStore(store, 0);
+        return false;
+    }
+    SCHANNEL_CRED sc{};
+    sc.dwVersion = SCHANNEL_CRED_VERSION;
+    sc.cCreds = 1;
+    sc.paCred = &cert;
+    sc.grbitEnabledProtocols = SP_PROT_TLS1_2_SERVER;
+    sc.dwFlags = SCH_CRED_NO_SYSTEM_MAPPER;
+    TimeStamp expiry{};
+    const SECURITY_STATUS status = AcquireCredentialsHandleW(nullptr, UNISP_NAME_W, SECPKG_CRED_INBOUND, nullptr, &sc,
+                                                             nullptr, nullptr, &out.cred, &expiry);
+    if (status != SEC_E_OK) {
+        CertFreeCertificateContext(cert);
+        CertCloseStore(store, 0);
+        return false;
+    }
+    out.credValid = true;
+    out.store = store;
+    out.cert = cert;
+    return true;
+}
+
+} // namespace
+
+struct TlsConn {
+    SOCKET socket = INVALID_SOCKET;
+    CtxtHandle ctx{};
+    bool ctxValid = false;
+    std::vector<char> cipher;
+    std::vector<char> plain;
+    size_t plainOffset = 0;
+    bool eof = false;
+    bool failed = false;
+
+    ~TlsConn() {
+        if (ctxValid) DeleteSecurityContext(&ctx);
+    }
+
+    bool sendRaw(const char* p, size_t n) {
+        while (n > 0) {
+            const int sent = send(socket, p, static_cast<int>(std::min<size_t>(65536, n)), 0);
+            if (sent <= 0) return false;
+            p += sent;
+            n -= static_cast<size_t>(sent);
+        }
+        return true;
+    }
+    bool recvMore() {
+        char tmp[16384];
+        const int n = recv(socket, tmp, static_cast<int>(sizeof(tmp)), 0);
+        if (n <= 0) return false;
+        cipher.insert(cipher.end(), tmp, tmp + n);
+        return true;
+    }
+    bool accept(TlsServer& srv) {
+        if (!recvMore()) return false;
+        for (;;) {
+            SecBuffer inBufs[2];
+            inBufs[0].BufferType = SECBUFFER_TOKEN;
+            inBufs[0].cbBuffer = static_cast<ULONG>(cipher.size());
+            inBufs[0].pvBuffer = cipher.empty() ? nullptr : cipher.data();
+            inBufs[1].BufferType = SECBUFFER_EMPTY;
+            inBufs[1].cbBuffer = 0;
+            inBufs[1].pvBuffer = nullptr;
+            SecBufferDesc inDesc{SECBUFFER_VERSION, 2, inBufs};
+            SecBuffer outBuf{0, SECBUFFER_TOKEN, nullptr};
+            SecBufferDesc outDesc{SECBUFFER_VERSION, 1, &outBuf};
+            ULONG attrs = 0;
+            const SECURITY_STATUS ss = AcceptSecurityContext(
+                &srv.cred, ctxValid ? &ctx : nullptr, &inDesc,
+                ASC_REQ_ALLOCATE_MEMORY | ASC_REQ_CONFIDENTIALITY | ASC_REQ_SEQUENCE_DETECT |
+                    ASC_REQ_REPLAY_DETECT | ASC_REQ_EXTENDED_ERROR,
+                0, &ctx, &outDesc, &attrs, nullptr);
+            bool sentOk = true;
+            if (outBuf.pvBuffer) {
+                if (outBuf.cbBuffer > 0) {
+                    sentOk = sendRaw(static_cast<const char*>(outBuf.pvBuffer), outBuf.cbBuffer);
+                }
+                FreeContextBuffer(outBuf.pvBuffer);
+            }
+            if (!sentOk) return false;
+            if (ss == SEC_E_INCOMPLETE_MESSAGE) {
+                if (!recvMore()) return false;
+                continue;
+            }
+            if (ss == SEC_E_OK || ss == SEC_I_CONTINUE_NEEDED) {
+                ctxValid = true;
+                size_t extraLen = 0;
+                if (inBufs[1].BufferType == SECBUFFER_EXTRA) extraLen = inBufs[1].cbBuffer;
+                if (extraLen > 0 && extraLen <= cipher.size()) {
+                    std::memmove(cipher.data(), cipher.data() + (cipher.size() - extraLen), extraLen);
+                    cipher.resize(extraLen);
+                } else {
+                    cipher.clear();
+                }
+                if (ss == SEC_E_OK) return true;
+                if (cipher.empty() && !recvMore()) return false;
+                continue;
+            }
+            return false;
+        }
+    }
+    bool fillPlain() {
+        for (;;) {
+            if (!cipher.empty()) {
+                SecBuffer bufs[2];
+                bufs[0].BufferType = SECBUFFER_DATA;
+                bufs[0].cbBuffer = static_cast<ULONG>(cipher.size());
+                bufs[0].pvBuffer = cipher.data();
+                bufs[1].BufferType = SECBUFFER_EMPTY;
+                bufs[1].cbBuffer = 0;
+                bufs[1].pvBuffer = nullptr;
+                SecBufferDesc desc{SECBUFFER_VERSION, 2, bufs};
+                ULONG qop = 0;
+                const SECURITY_STATUS ss = DecryptMessage(&ctx, &desc, 0, &qop);
+                if (ss == SEC_E_INCOMPLETE_MESSAGE) {
+                    if (!recvMore()) {
+                        eof = true;
+                        return false;
+                    }
+                    continue;
+                }
+                if (ss == SEC_E_OK || ss == SEC_I_CONTEXT_EXPIRED) {
+                    size_t extraLen = 0;
+                    const char* dataPtr = nullptr;
+                    size_t dataLen = 0;
+                    for (int i = 0; i < 2; ++i) {
+                        if (bufs[i].BufferType == SECBUFFER_DATA && bufs[i].cbBuffer > 0) {
+                            dataPtr = static_cast<const char*>(bufs[i].pvBuffer);
+                            dataLen = bufs[i].cbBuffer;
+                        } else if (bufs[i].BufferType == SECBUFFER_EXTRA) {
+                            extraLen = bufs[i].cbBuffer;
+                        }
+                    }
+                    if (dataPtr && dataLen > 0) plain.insert(plain.end(), dataPtr, dataPtr + dataLen);
+                    if (extraLen > 0 && extraLen <= cipher.size()) {
+                        std::memmove(cipher.data(), cipher.data() + (cipher.size() - extraLen), extraLen);
+                        cipher.resize(extraLen);
+                    } else {
+                        cipher.clear();
+                    }
+                    if (ss == SEC_I_CONTEXT_EXPIRED) eof = true;
+                    if (!plain.empty()) return true;
+                    if (eof) return false;
+                    if (cipher.empty() && !recvMore()) {
+                        eof = true;
+                        return false;
+                    }
+                    continue;
+                }
+                failed = true;
+                return false;
+            }
+            if (!recvMore()) {
+                eof = true;
+                return false;
+            }
+        }
+    }
+    int read(char* out, int max) {
+        while (plainOffset >= plain.size()) {
+            plain.clear();
+            plainOffset = 0;
+            if (eof || failed) return 0;
+            if (!fillPlain()) return 0;
+        }
+        const size_t n = std::min<size_t>(static_cast<size_t>(max), plain.size() - plainOffset);
+        std::memcpy(out, plain.data() + plainOffset, n);
+        plainOffset += n;
+        return static_cast<int>(n);
+    }
+    bool write(std::string_view data) {
+        constexpr size_t kHeadroom = 128;
+        constexpr size_t kChunk = 12000;
+        // Schannel writes the TLS record header/trailer around the data buffer in place.
+        std::vector<char> scratch(kHeadroom + kChunk + 128);
+        while (!data.empty()) {
+            const size_t chunk = std::min<size_t>(data.size(), kChunk);
+            char* payload = scratch.data() + kHeadroom;
+            std::memcpy(payload, data.data(), chunk);
+            SecBuffer bufs[3];
+            bufs[0].BufferType = SECBUFFER_EMPTY;
+            bufs[0].cbBuffer = 0;
+            bufs[0].pvBuffer = nullptr;
+            bufs[1].BufferType = SECBUFFER_DATA;
+            bufs[1].cbBuffer = static_cast<ULONG>(chunk);
+            bufs[1].pvBuffer = payload;
+            bufs[2].BufferType = SECBUFFER_EMPTY;
+            bufs[2].cbBuffer = 0;
+            bufs[2].pvBuffer = nullptr;
+            SecBufferDesc desc{SECBUFFER_VERSION, 3, bufs};
+            if (EncryptMessage(&ctx, 0, &desc, 0) != SEC_E_OK) return false;
+            for (int i = 0; i < 3; ++i) {
+                if (bufs[i].cbBuffer > 0 && bufs[i].pvBuffer) {
+                    if (!sendRaw(static_cast<const char*>(bufs[i].pvBuffer), bufs[i].cbBuffer)) return false;
+                }
+            }
+            data.remove_prefix(chunk);
+        }
+        return true;
+    }
+};
+
+bool Server::enableTls(const std::wstring& pfxPath, const std::vector<std::string>& sanHosts) {
+    auto tls = std::make_unique<TlsServer>();
+    std::vector<BYTE> data;
+    if (readWholeFile(pfxPath, data) && importSelfSignedPfx(data, *tls)) {
+        tls_ = std::move(tls);
+        return true;
+    }
+    if (!buildSelfSignedPfx(sanHosts, data)) return false;
+    if (!pfxPath.empty()) {
+        const std::wstring parent = fs::parentPath(pfxPath);
+        if (!parent.empty()) CreateDirectoryW(parent.c_str(), nullptr);
+        (void)writeWholeFile(pfxPath, data);
+    }
+    tls = std::make_unique<TlsServer>();
+    if (!importSelfSignedPfx(data, *tls)) return false;
+    tls_ = std::move(tls);
+    return true;
+}
+
 namespace {
 using View = std::string_view;
 constexpr size_t headerLimit = 65536;
@@ -59,7 +490,8 @@ bool decode(View input, std::string& out, bool query) {
     }
     return true;
 }
-bool writeAll(SOCKET socket, View data) {
+bool writeAll(SOCKET socket, TlsConn* tls, View data) {
+    if (tls) return tls->write(data);
     while (!data.empty()) {
         int n = send(socket, data.data(), int(std::min<size_t>(65536, data.size())), 0);
         if (n <= 0) return false;
@@ -71,6 +503,7 @@ bool writeAll(SOCKET socket, View data) {
 // A connection owns its buffer across every header, body and subsequent request.
 struct Input {
     SOCKET socket;
+    TlsConn* tls;
     std::array<char, 16384> buffer;
     View pending;
     ULONGLONG headerDeadline = 0;
@@ -86,7 +519,8 @@ struct Input {
             if (rem == 0) rem = 1;
             setRecvTimeout(rem);
         }
-        int n = recv(socket, buffer.data(), int(buffer.size()), 0);
+        int n = tls ? tls->read(buffer.data(), int(buffer.size()))
+                    : recv(socket, buffer.data(), int(buffer.size()), 0);
         if (n <= 0) return false;
         pending = View(buffer.data(), n);
         return true;
@@ -239,7 +673,7 @@ bool closeRequested(const Request& req) {
     while (!list.empty()) if (trim(take(list, ',')) == "close") return true;
     return false;
 }
-bool respond(SOCKET s, Response& res, bool head, bool close) {
+bool respond(SOCKET s, TlsConn* tls, Response& res, bool head, bool close) {
     bool hasCacheControl = false;
     for (const auto& [k, _] : res.headers) {
         if (lower(k) == "cache-control") { hasCacheControl = true; break; }
@@ -254,12 +688,12 @@ bool respond(SOCKET s, Response& res, bool head, bool close) {
     out += "\r\n";
     if (!head && !res.provider && !res.body.empty() && res.body.size() <= 16384) {
         out.append(res.body);
-        return writeAll(s, out);
+        return writeAll(s, tls, out);
     }
-    if (!writeAll(s, out)) return false;
+    if (!writeAll(s, tls, out)) return false;
     if (head) return true;
-    if (res.provider) return res.provider([s](const char* p, size_t n){ return writeAll(s, {p, n}); });
-    return writeAll(s, res.body);
+    if (res.provider) return res.provider([s, tls](const char* p, size_t n){ return writeAll(s, tls, {p, n}); });
+    return writeAll(s, tls, res.body);
 }
 void lingerClose(SOCKET s) {
     shutdown(s, SD_SEND);
@@ -430,12 +864,13 @@ bool Server::staticFile(const std::string& path, Response& res) const {
     return res.file(file, it == types.end() ? "application/octet-stream" : it->second);
 }
 
-void Server::serve(SOCKET s, std::string peer, int port) {
-    Input input{s, {}, {}};
+void Server::serve(SOCKET s, std::string peer, int port, TlsConn* tls) {
+    Input input{s, tls, {}, {}};
     for (;;) {
         Request req;
         req.remote_addr = peer;
         req.remote_port = port;
+        req.tls = tls != nullptr;
         Response res;
         res.stopFlag = &stopping_;
         int status = headers(input, req);
@@ -446,7 +881,7 @@ void Server::serve(SOCKET s, std::string peer, int port) {
         bool close = status != 200 || closeRequested(req);
         ContentReader read = [&](const Sink& sink) {
             if (consumed) return true;
-            if (!expect.empty() && !writeAll(s, "HTTP/1.1 100 Continue\r\n\r\n")) return false;
+            if (!expect.empty() && !writeAll(s, tls, "HTTP/1.1 100 Continue\r\n\r\n")) return false;
             consumed = chunked ? input.chunks(sink) : input.bytes(req.contentLength, sink);
             return consumed;
         };
@@ -475,7 +910,7 @@ void Server::serve(SOCKET s, std::string peer, int port) {
             }
         }
         close |= !consumed;
-        if (!respond(s, res, req.method == "HEAD", close)) break;
+        if (!respond(s, tls, res, req.method == "HEAD", close)) break;
         if (close) { lingerClose(s); break; }
     }
 }
@@ -563,7 +998,13 @@ void Server::listen_after_bind() {
                         }
                     }
                 }
-                serve(s, peerHost, std::atoi(port));
+                if (tls_) {
+                    TlsConn conn;
+                    conn.socket = s;
+                    if (conn.accept(*tls_)) serve(s, peerHost, std::atoi(port), &conn);
+                } else {
+                    serve(s, peerHost, std::atoi(port), nullptr);
+                }
             }
             std::lock_guard finished(mutex);
             closesocket(s);

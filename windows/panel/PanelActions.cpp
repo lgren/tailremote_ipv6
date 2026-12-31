@@ -643,7 +643,10 @@ void activate(int id) {
         if (!model.directError.empty()) {
             std::wstring st = L"enabled=" + std::wstring(model.directEnabled ? L"true" : L"false") +
                               L", ipv6=" + std::wstring(model.directIpv6 ? L"true" : L"false") +
+                              L", http=" + std::wstring(model.directHttp ? L"true" : L"false") +
+                              L", https=" + std::wstring(model.directHttps ? L"true" : L"false") +
                               L", port=" + std::to_wstring(model.directPort) +
+                              L", httpsPort=" + std::to_wstring(model.directHttpsPort) +
                               L", interfaces=" + std::to_wstring(model.directAddresses.size());
             copyAiPrompt(L"Direct Network (port " + std::to_wstring(model.directPort) + L")",
                          model.directError, st, 13);
@@ -688,7 +691,8 @@ void activate(int id) {
         sendDirectAction(doc.dump());
         return;
     }
-    case DirPortPill: {
+    case DirPortPill:
+    case DirHttpsPill: {
         openPortPopover();
         return;
     }

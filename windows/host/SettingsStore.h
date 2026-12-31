@@ -26,6 +26,7 @@ bool update(const std::function<void(MutJsonVal)>& mutate, std::string* err = nu
 
 std::string generateLocalKey();
 bool isValidLocalKey(std::string_view key);
+std::wstring settingsDirectory();
 std::wstring defaultLocalKeyPath();
 bool writeLocalKey(std::string_view key, const std::wstring& pathOverride = {}, std::string* err = nullptr);
 std::string readLocalKey(const std::wstring& pathOverride = {});

@@ -99,19 +99,30 @@
 - Linux / macOS 对应测试补充 IPv6 URL / 解析 / 排除规则用例
 - 新增 [action使用.md](action使用.md)：推送、触发 GitHub Actions、查看结果、下载产物与网络/登录排查记录
 
+### 11. Windows Direct Network 内置 HTTPS 与双端口
+
+- Direct Network 拆成 HTTP / HTTPS 两个可独立开关的监听端口，默认 **17444**（HTTP）与 **17445**（HTTPS）；旧配置里已保存的端口保持不变
+- `TailHTTP` 原生支持 TLS（Windows SChannel，TLS 1.2）；首次开启 HTTPS 时自动生成自签证书并持久化到 `ProgramData\TailRemote\direct-tls.pfx`（SAN 包含本机网卡地址与自定义地址），无需额外程序
+- Direct 鉴权按连接是否 TLS 自动切换 Origin 校验（`http://` / `https://`）并为 Cookie 加 `Secure`；`Request` 增加 `tls` 标记
+- 面板标题后由 `:端口` 改为 `http:<端口>`、`https:<端口>` 两个标签，点击打开设置弹窗：可分别开关 HTTP / HTTPS、修改端口，并说明 HTTPS 自签证书的注意事项
+- 配置持久化到 `settings.json` 的 `directNetwork.http` / `https` / `port` / `httpsPort`；`/api/direct` 接受对应字段，状态返回这些字段
+- HTTPS 开启时分享链接 / 二维码优先使用 `https://<地址>:<端口>`，否则回退 `http://`
+- 防火墙 TCP 规则同时放行已启用的 HTTP / HTTPS 端口；mDNS 在 HTTPS 开启时广告 `https` 与 HTTPS 端口
+
 ---
 
 ## 使用提示
 
-1. 启动 `TailRemote.exe`，打开面板进入 **LAN / VPN** 页
-2. 打开 **IPv6** 开关后，下拉框会列出可用的 IPv6 / IPv4 地址；可在右侧输入框填写自定义 IP/域名
-3. `复制链接` 复制访问码链接：`http://<ip>:<端口>/t/<访问码>`
-4. 需要更易记的密码时，在自定义密码输入框填写密码并回车，随后可用：
-   `http://<ip>:<端口>/p/<密码>` 访问
-5. `复制密码链接` 复制当前选中地址对应的 `/p/<密码>` 链接
-6. 远程解锁（锁屏 / UAC）、虚拟显示器、文件传输、剪贴板等其余功能与原版一致
+1. 启动 `TailRemote.exe`，打开面板进入 **LAN / VPN** 页；标题后显示 `http:<端口>` 和 `https:<端口>` 两个标签（默认 `http:17444`、`https:17445`）
+2. 点击任一端口标签打开端口设置：可分别开关 HTTP / HTTPS 并修改各自端口；HTTPS 使用内置 TLS（SChannel）+ 自签证书（`direct-tls.pfx` 生成在 `ProgramData\TailRemote\`），首次访问浏览器会提示证书不受信任，选择继续访问或信任该证书即可
+3. 打开 **IPv6** 开关后，下拉框会列出可用的 IPv6 / IPv4 地址；可在右侧输入框填写自定义 IP/域名
+4. HTTPS 开启时 `复制链接` / 二维码使用 `https://<ip>:<端口>/t/<访问码>`（优先 HTTPS），关闭时使用 `http://...`
+5. 需要更易记的密码时，在自定义密码输入框填写密码并回车，随后可用：
+   `http(s)://<ip>:<端口>/p/<密码>` 访问
+6. `复制密码链接` 复制当前选中地址对应的 `/p/<密码>` 链接
+7. 远程解锁（锁屏 / UAC）、虚拟显示器、文件传输、剪贴板等其余功能与原版一致
 
-> 注意：Direct Network 仍是明文 HTTP；需要 HTTPS 时请使用原版的 Tailscale Serve 模式，或自行在前面加 Caddy/nginx 做 TLS 终结。
+> 注意：Direct Network 默认仍是明文 HTTP；开启 HTTPS 后页面与信令走 TLS，WebRTC 媒体本身仍为 DTLS-SRTP 加密。需要受信任证书时仍可使用原版的 Tailscale Serve 模式，或在前面加 Caddy/nginx 做 TLS 终结。
 
 ---
 

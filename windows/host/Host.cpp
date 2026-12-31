@@ -120,10 +120,17 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         return false;
     }
     std::mutex directServerMutex;
-    uint16_t boundDirectPort = 0;
+    struct DirectListener {
+        std::unique_ptr<http::Server> server;
+        std::thread thread;
+        uint16_t port = 0;
+        bool tls = false;
+        bool ipv6 = false;
+        bool wildcard = false;
+    };
+    std::unique_ptr<DirectListener> directHttpListener;
+    std::unique_ptr<DirectListener> directHttpsListener;
     std::atomic_bool directBindPending{false};
-    std::unique_ptr<http::Server> directServer;
-    std::thread directThread;
     DirectMdnsAdvertiser directMdns;
 
     auto& mutex = state.mutex;
@@ -148,13 +155,25 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         std::string authority;
         bool directOn = false;
         bool directIpv6 = false;
+        bool directHttps = false;
         {
             std::lock_guard lock(mutex);
             authority = net.authority;
             directOn = directCfg.enabled;
             directIpv6 = directCfg.ipv6;
+            directHttps = directCfg.https;
         }
-        const bool hasDirect = directOn && directServer && boundDirectPort > 0;
+        uint16_t directPort = 0;
+        std::string directScheme = "http";
+        if (directOn) {
+            if (directHttps && directHttpsListener) {
+                directPort = directHttpsListener->port;
+                directScheme = "https";
+            } else if (directHttpListener) {
+                directPort = directHttpListener->port;
+            }
+        }
+        const bool hasDirect = directPort > 0;
         std::string hostIP;
         if (hasDirect) {
             auto ifaces = listDirectInterfaces();
@@ -176,7 +195,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         }
         const std::string devId = settings::loadOrCreateDeviceId();
         if (!authority.empty() && hasDirect && !hostIP.empty()) {
-            directMdns.start(deviceName(), hostIP, boundDirectPort, "http", "https://" + authority, devId);
+            directMdns.start(deviceName(), hostIP, directPort, directScheme, "https://" + authority, devId);
             return;
         }
         if (!authority.empty()) {
@@ -189,7 +208,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             return;
         }
         if (hasDirect) {
-            directMdns.start(deviceName(), hostIP, boundDirectPort, "http", {}, devId);
+            directMdns.start(deviceName(), hostIP, directPort, directScheme, {}, devId);
             return;
         }
         directMdns.stop();
@@ -314,35 +333,88 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         for (const auto& s : targets) s->sendBinary(frame);
     });
 
+    // Caller must hold directServerMutex.
+    auto stopListener = [&](std::unique_ptr<DirectListener>& listener) {
+        if (!listener) return;
+        if (listener->server) listener->server->stop();
+        if (listener->thread.joinable()) listener->thread.join();
+        listener.reset();
+    };
+
+    // Caller must hold directServerMutex.
+    auto createListener = [&](bool tls, uint16_t port, bool ipv6, bool wildcard,
+                              const std::vector<std::string>& sanHosts, std::string* applyErr) -> std::unique_ptr<DirectListener> {
+        auto srv = std::make_unique<http::Server>();
+        if (!srv->wsaOk()) {
+            if (applyErr) *applyErr = "Winsock initialization failed";
+            return nullptr;
+        }
+        if (tls) {
+            const std::wstring pfxPath = (test || options)
+                ? std::wstring{}
+                : fs::join(settings::settingsDirectory(), L"direct-tls.pfx");
+            if (!srv->enableTls(pfxPath, sanHosts)) {
+                if (applyErr) *applyErr = "Could not prepare the HTTPS certificate";
+                return nullptr;
+            }
+        }
+        registerDirectAuth(*srv, state);
+        registerCommonRoutes(*srv, true, state);
+        // IPv6 enabled: dual-stack wildcard (IPv6 + IPv4); default: IPv4 wildcard; loopback for local HTTP tests.
+        const char* primaryBind = wildcard ? (ipv6 ? "::" : "0.0.0.0") : "127.0.0.1";
+        bool bound = srv->bind_to_port(primaryBind, port);
+        if (!bound && wildcard && ipv6) bound = srv->bind_to_port("0.0.0.0", port);
+        if (!bound) {
+            srv->stop();
+            if (applyErr) *applyErr = "Could not bind Direct Network port " + std::to_string(port);
+            return nullptr;
+        }
+        auto listener = std::make_unique<DirectListener>();
+        listener->server = std::move(srv);
+        listener->port = port;
+        listener->tls = tls;
+        listener->ipv6 = ipv6;
+        listener->wildcard = wildcard;
+        http::Server* raw = listener->server.get();
+        listener->thread = std::thread([raw] { raw->listen_after_bind(); });
+        return listener;
+    };
+
+    auto directListenersMatch = [&](const DirectConfig& cfg) {
+        const bool wantWildcard = !options;
+        auto okOne = [&](const DirectListener* l, bool want, uint16_t port) {
+            if (!want) return l == nullptr;
+            return l && l->port == port && l->ipv6 == cfg.ipv6 && l->wildcard == wantWildcard;
+        };
+        return okOne(directHttpListener.get(), cfg.http, cfg.port) &&
+               okOne(directHttpsListener.get(), cfg.https, cfg.httpsPort);
+    };
+
     auto stopDirectServer = [&] {
         std::lock_guard dlock(directServerMutex);
         directMdns.stop();
-        if (directServer) {
-            directServer->stop();
-        }
-        if (directThread.joinable()) directThread.join();
-        directServer.reset();
-        boundDirectPort = 0;
+        stopListener(directHttpListener);
+        stopListener(directHttpsListener);
     };
 
     bool directFirewallSynced = true;
     std::function<bool(const DirectConfig&, bool, std::string*, bool*)> applyDirectConfigLocked;
     applyDirectConfigLocked = [&](const DirectConfig& next, bool persist, std::string* applyErr, bool* appliedOut) -> bool {
         if (appliedOut) *appliedOut = false;
-        auto syncDirectFirewall = [&](uint16_t port) -> bool {
+        auto syncDirectFirewall = [&](const DirectConfig& cfg) -> bool {
             if (test || options) return true;
-            if (ensureFirewallRules({}, port)) return true;
+            const uint16_t httpPort = (cfg.enabled && cfg.http) ? cfg.port : 0;
+            const uint16_t httpsPort = (cfg.enabled && cfg.https) ? cfg.httpsPort : 0;
+            if (ensureFirewallRules({}, httpPort, httpsPort)) return true;
             if (!persist) return false;
             return requestElevatedFirewallSync();
         };
         if (!next.enabled) {
             if (persist && !saveDirectConfig(next, applyErr)) return false;
-            if (directServer) directServer->stop();
-            if (directThread.joinable()) directThread.join();
-            directServer.reset();
-            boundDirectPort = 0;
+            stopListener(directHttpListener);
+            stopListener(directHttpsListener);
             directBindPending.store(false, std::memory_order_release);
-            directFirewallSynced = syncDirectFirewall(0);
+            directFirewallSynced = syncDirectFirewall(next);
             {
                 std::lock_guard lock(mutex);
                 directCfg = next;
@@ -358,26 +430,37 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             syncMdnsLocked();
             return directFirewallSynced || !persist;
         }
-        bool currentIpv6 = false;
+        DirectConfig effective = next;
+        if (!effective.http && !effective.https) {
+            std::string err = "Enable HTTP or HTTPS for Direct Network";
+            if (applyErr) *applyErr = err;
+            std::lock_guard lock(mutex);
+            directError = err;
+            return false;
+        }
+        if (effective.http && effective.https && effective.port == effective.httpsPort) {
+            std::string err = "HTTP and HTTPS ports must be different";
+            if (applyErr) *applyErr = err;
+            std::lock_guard lock(mutex);
+            directError = err;
+            return false;
+        }
         DirectConfig previousCfg;
         {
             std::lock_guard lock(mutex);
-            currentIpv6 = directCfg.ipv6;
             previousCfg = directCfg;
         }
-        if (directServer && boundDirectPort == next.port && currentIpv6 == next.ipv6) {
-            if (persist && !saveDirectConfig(next, applyErr)) return false;
+        if (directListenersMatch(effective)) {
+            if (persist && !saveDirectConfig(effective, applyErr)) return false;
             directBindPending.store(false, std::memory_order_release);
-            if (persist && !directFirewallSynced) {
-                directFirewallSynced = syncDirectFirewall(next.port);
-            }
+            if (persist || !directFirewallSynced) directFirewallSynced = syncDirectFirewall(effective);
             {
                 std::lock_guard lock(mutex);
-                directCfg = next;
+                directCfg = effective;
                 if (appliedOut) *appliedOut = true;
                 authFailures.clear();
                 if (!directFirewallSynced && persist) {
-                    directError = "Could not update Windows Firewall rule for port " + std::to_string(next.port);
+                    directError = "Could not update Windows Firewall rule for port " + std::to_string(effective.port);
                     if (applyErr) *applyErr = directError;
                 } else {
                     directError.clear();
@@ -386,72 +469,86 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             syncMdnsLocked();
             return directFirewallSynced || !persist;
         }
-        // Toggling IPv6 keeps the same port, so the old wildcard listener must be stopped
-        // before binding the new address family (SO_EXCLUSIVEADDRUSE conflicts otherwise).
-        const bool samePortRebind = directServer && boundDirectPort == next.port && currentIpv6 != next.ipv6;
-        auto restorePrevious = [&] {
-            if (!samePortRebind) return;
+        std::vector<std::string> sanHosts;
+        if (!effective.customAddress.empty()) sanHosts.push_back(effective.customAddress);
+        for (const auto& iface : listDirectInterfaces()) {
+            if (!effective.ipv6 && iface.address.find(':') != std::string::npos) continue;
+            if (std::find(sanHosts.begin(), sanHosts.end(), iface.address) == sanHosts.end()) {
+                sanHosts.push_back(iface.address);
+            }
+        }
+        const bool wantWildcard = !options;
+        const bool keepHttp = directHttpListener && effective.http &&
+                              directHttpListener->port == effective.port &&
+                              directHttpListener->ipv6 == effective.ipv6 &&
+                              directHttpListener->wildcard == wantWildcard;
+        const bool keepHttps = directHttpsListener && effective.https &&
+                               directHttpsListener->port == effective.httpsPort &&
+                               directHttpsListener->ipv6 == effective.ipv6 &&
+                               directHttpsListener->wildcard == wantWildcard;
+        const bool hadHttp = directHttpListener != nullptr;
+        const bool hadHttps = directHttpsListener != nullptr;
+        if (!keepHttp) stopListener(directHttpListener);
+        if (!keepHttps) stopListener(directHttpsListener);
+
+        std::unique_ptr<DirectListener> newHttp, newHttps;
+        std::string createErr;
+        if (!keepHttp && effective.http) {
+            newHttp = createListener(false, effective.port, effective.ipv6, wantWildcard, sanHosts, &createErr);
+        }
+        if (newHttp || keepHttp || !effective.http) {
+            if (!keepHttps && effective.https) {
+                newHttps = createListener(true, effective.httpsPort, effective.ipv6, wantWildcard, sanHosts, &createErr);
+            }
+        }
+        const bool created = (!effective.http || keepHttp || newHttp != nullptr) &&
+                             (!effective.https || keepHttps || newHttps != nullptr);
+        auto rollback = [&] {
+            stopListener(newHttp);
+            stopListener(newHttps);
             std::string ignored;
-            applyDirectConfigLocked(previousCfg, false, &ignored, nullptr);
+            if (!keepHttp && hadHttp && previousCfg.http) {
+                directHttpListener = createListener(false, previousCfg.port, previousCfg.ipv6, wantWildcard, sanHosts, &ignored);
+            }
+            if (!keepHttps && hadHttps && previousCfg.https) {
+                directHttpsListener = createListener(true, previousCfg.httpsPort, previousCfg.ipv6, wantWildcard, sanHosts, &ignored);
+            }
         };
-
-        auto srv = std::make_unique<http::Server>();
-        if (!srv->wsaOk()) {
-            std::string err = "Winsock initialization failed";
+        if (!created) {
+            std::string err = createErr.empty() ? "Could not apply Direct Network settings" : createErr;
             if (applyErr) *applyErr = err;
-            std::lock_guard lock(mutex);
-            directError = err;
+            rollback();
+            {
+                std::lock_guard lock(mutex);
+                directError = err;
+            }
+            syncMdnsLocked();
             return false;
         }
-        registerDirectAuth(*srv, state);
-        registerCommonRoutes(*srv, true, state);
-
-        if (samePortRebind) {
-            if (directServer) directServer->stop();
-            if (directThread.joinable()) directThread.join();
-            directServer.reset();
-            boundDirectPort = 0;
-        }
-
-        // IPv6 enabled: dual-stack wildcard (IPv6 + IPv4); default: IPv4 wildcard; loopback for local HTTP tests.
-        const char* primaryBind = options ? "127.0.0.1" : (next.ipv6 ? "::" : "0.0.0.0");
-        bool bound = srv->bind_to_port(primaryBind, next.port);
-        if (!bound && !options && next.ipv6) bound = srv->bind_to_port("0.0.0.0", next.port);
-        if (!bound) {
-            std::string err = "Could not bind Direct Network port " + std::to_string(next.port);
-            restorePrevious();
-            if (applyErr) *applyErr = err;
-            std::lock_guard lock(mutex);
-            directError = err;
+        if (persist && !saveDirectConfig(effective, applyErr)) {
+            const std::string err = (applyErr && !applyErr->empty()) ? *applyErr : "Could not save Direct Network settings";
+            rollback();
+            {
+                std::lock_guard lock(mutex);
+                directError = err;
+            }
+            syncMdnsLocked();
             return false;
         }
-        // Persist configuration before stopping the previous listener.
-        if (persist && !saveDirectConfig(next, applyErr)) {
-            srv->stop();
-            restorePrevious();
-            return false;
-        }
-        if (directServer) directServer->stop();
-        if (directThread.joinable()) directThread.join();
-        directServer.reset();
-        boundDirectPort = 0;
-        http::Server* raw = srv.get();
-        std::thread nextThread([raw] { raw->listen_after_bind(); });
+        if (newHttp) directHttpListener = std::move(newHttp);
+        if (newHttps) directHttpsListener = std::move(newHttps);
+        directBindPending.store(false, std::memory_order_release);
         {
             std::lock_guard lock(mutex);
-            directCfg = next;
+            directCfg = effective;
             if (appliedOut) *appliedOut = true;
             directError.clear();
             authFailures.clear();
         }
-        directServer = std::move(srv);
-        boundDirectPort = next.port;
-        directBindPending.store(false, std::memory_order_release);
-        directThread = std::move(nextThread);
         syncMdnsLocked();
-        directFirewallSynced = syncDirectFirewall(next.port);
+        directFirewallSynced = syncDirectFirewall(effective);
         if (!directFirewallSynced && persist) {
-            std::string err = "Could not update Windows Firewall rule for port " + std::to_string(next.port);
+            std::string err = "Could not update Windows Firewall rule for port " + std::to_string(effective.port);
             if (applyErr) *applyErr = err;
             std::lock_guard lock(mutex);
             directError = err;
@@ -496,6 +593,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 next.enabled = body.boolean("enabled");
             if (body["ipv6"].isBool())
                 next.ipv6 = body.boolean("ipv6");
+            if (body["http"].isBool())
+                next.http = body.boolean("http");
+            if (body["https"].isBool())
+                next.https = body.boolean("https");
             if (auto pv = body["port"]; !pv.isNull()) {
                 if (!pv.isInt())
                     return replyError(res, "Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", 400);
@@ -504,6 +605,15 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     return replyError(res, "Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", 400);
                 next.port = static_cast<uint16_t>(p);
             }
+            if (auto hv = body["httpsPort"]; !hv.isNull()) {
+                if (!hv.isInt() || !isValidDirectPort(hv.i32()))
+                    return replyError(res, "Direct HTTPS port must be between 1024 and 65535 (excluding 7443 and 17581).", 400);
+                next.httpsPort = static_cast<uint16_t>(hv.i32());
+            }
+            if (!next.http && !next.https)
+                return replyError(res, "Enable HTTP or HTTPS for Direct Network", 400);
+            if (next.http && next.https && next.port == next.httpsPort)
+                return replyError(res, "HTTP and HTTPS ports must be different", 400);
             const bool hasPasswordField = body["password"].isString();
             if (hasPasswordField) {
                 std::string password = body.str("password");
@@ -629,7 +739,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 }
                 if (!retryCfg.enabled) {
                     directBindPending.store(false, std::memory_order_release);
-                } else if (!directServer || boundDirectPort != retryCfg.port) {
+                } else if (!directListenersMatch(retryCfg)) {
                     applyDirectConfigLocked(retryCfg, false, nullptr, nullptr);
                 } else {
                     directBindPending.store(false, std::memory_order_release);

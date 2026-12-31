@@ -246,11 +246,13 @@ int runDirect(const std::vector<std::string>& args) {
             auto ifaces = listDirectInterfaces();
             if (!ifaces.empty()) {
                 bool any = false;
+                const bool useHttps = cfg.https;
+                const uint16_t urlPort = useHttps ? cfg.httpsPort : cfg.port;
                 for (const auto& iface : ifaces) {
                     if (!cfg.ipv6 && iface.address.find(':') != std::string::npos) continue;
                     if (!any) std::fputs("URLs:\n", stdout);
                     any = true;
-                    auto u = directShareURL(iface.address, cfg.port, cfg.token);
+                    auto u = directShareURL(iface.address, urlPort, cfg.token, useHttps);
                     std::fprintf(stdout, "  - %s\n", u.c_str());
                 }
             }

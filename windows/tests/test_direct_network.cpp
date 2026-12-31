@@ -58,6 +58,13 @@ int main() {
     CHECK(directShareURL("192.168.1.42", 7444, "my-pass") == "http://192.168.1.42:7444/t/my-pass");
     CHECK(directQRURL("192.168.1.42", 7444, "my-pass") == "HTTP://192.168.1.42:7444/t/my-pass");
     CHECK(directShareURL("192.168.1.42", 7444, "p@ss:word") == "http://192.168.1.42:7444/t/p%40ss%3Aword");
+    CHECK(directBaseURL("192.168.1.20", 17445, true) == "https://192.168.1.20:17445");
+    CHECK(directShareURL("2408:8207:1234:5678::20", 17445, "A3K9M7", true) ==
+          "https://[2408:8207:1234:5678::20]:17445/t/A3K9M7");
+    CHECK(directQRURL("192.168.1.42", 17445, "my-pass", true) == "HTTPS://192.168.1.42:17445/t/my-pass");
+    CHECK(directQRURL("192.168.1.42", 17445, "A3K9M7", true) == "HTTPS://192.168.1.42:17445/T/A3K9M7");
+    CHECK(DirectConfig::kDefaultPort == 17444);
+    CHECK(DirectConfig::kDefaultHttpsPort == 17445);
     CHECK(isValidDirectPassword("password123"));
     CHECK(isValidDirectPassword("P@ss:word!"));
     CHECK(!isValidDirectPassword(""));
@@ -434,6 +441,27 @@ int main() {
         auto unsetWithTS = parseDirectConfig(emptyDoc.root(), true);
         CHECK(!unsetWithTS.enabled);
         CHECK(unsetWithTS.port == DirectConfig::kDefaultPort);
+        CHECK(unsetNoTS.http);
+        CHECK(!unsetNoTS.https);
+        CHECK(unsetNoTS.httpsPort == DirectConfig::kDefaultHttpsPort);
+
+        auto httpsOnlyDoc = JsonDoc::parse(
+            R"({"directNetwork":{"enabled":true,"http":false,"https":true,"port":17444,"httpsPort":17445,"token":"A3K9M7"}})");
+        auto httpsOnlyCfg = parseDirectConfig(httpsOnlyDoc.root(), true);
+        CHECK(!httpsOnlyCfg.http);
+        CHECK(httpsOnlyCfg.https);
+        CHECK(httpsOnlyCfg.httpsPort == 17445);
+
+        auto noneOnDoc = JsonDoc::parse(
+            R"({"directNetwork":{"enabled":true,"http":false,"https":false,"port":17444,"httpsPort":17445,"token":"A3K9M7"}})");
+        auto noneOnCfg = parseDirectConfig(noneOnDoc.root(), true);
+        CHECK(noneOnCfg.http);
+        CHECK(!noneOnCfg.https);
+
+        auto samePortDoc =
+            JsonDoc::parse(R"({"directNetwork":{"enabled":true,"port":17445,"httpsPort":17445,"token":"A3K9M7"}})");
+        auto samePortCfg = parseDirectConfig(samePortDoc.root(), true);
+        CHECK(samePortCfg.port != samePortCfg.httpsPort);
 
         auto missingBoolDoc = JsonDoc::parse(R"({"directNetwork":{"port":8444}})");
         CHECK(parseDirectConfig(missingBoolDoc.root(), false).enabled);
@@ -477,6 +505,10 @@ int main() {
         auto offDoc = directStatusDoc(statusOff, "", true);
         JsonVal offRoot = offDoc.root().view();
         CHECK(!offRoot.boolean("ipv6", true));
+        CHECK(offRoot.boolean("http", false));
+        CHECK(!offRoot.boolean("https", true));
+        CHECK(offRoot.i32("port", 0) == 17444);
+        CHECK(offRoot.i32("httpsPort", 0) == 17445);
         bool offHasIpv6 = false;
         offRoot["addresses"].forEachArray([&](JsonVal a) {
             if (a.str("address").find(':') != std::string::npos) offHasIpv6 = true;

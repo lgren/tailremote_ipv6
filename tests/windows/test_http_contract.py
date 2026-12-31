@@ -323,6 +323,74 @@ class HTTPContract(unittest.TestCase):
         self.assertFalse(cfg['ipv6'])
         self.wait(lambda: self.request(port=p)[0] == 200)
         self.assertEqual(self.request('/api/status', headers={'Cookie':'tr_direct='+token}, port=p)[0], 200)
+    def test_direct_https_listener(self):
+        import ssl
+        p, token = self.enable()
+        r = self.post('/api/direct', json.dumps({'enabled': True, 'http': False, 'https': False}).encode())
+        self.assertEqual(r[0], 400)
+        r = self.post('/api/direct', json.dumps({'enabled': True, 'http': True, 'port': p, 'https': True, 'httpsPort': p}).encode())
+        self.assertEqual(r[0], 400)
+        q = unused_port()
+        cfg = self.direct(p, http=True, https=True, httpsPort=q)
+        self.assertTrue(cfg['https'])
+        self.assertEqual(cfg['httpsPort'], q)
+        self.assertTrue(any(u.startswith('https://') and f':{q}/t/' in u for u in cfg.get('urls', [])), cfg)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        def tls_request(path='/', method='GET', headers=None, body=b''):
+            raw = socket.create_connection(('127.0.0.1', q), timeout=5)
+            s = ctx.wrap_socket(raw, server_hostname='127.0.0.1')
+            try:
+                h = {'Host': f'127.0.0.1:{q}', 'Content-Length': str(len(body))}
+                h.update(headers or {})
+                s.sendall((f'{method} {path} HTTP/1.1\r\n' + ''.join(f'{k}: {v}\r\n' for k, v in h.items()) + '\r\n').encode() + body)
+                data = b''
+                while b'\r\n\r\n' not in data:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        raise EOFError('closed')
+                    data += chunk
+                head, rest = data.split(b'\r\n\r\n', 1)
+                lines = head.decode().split('\r\n')
+                status = int(lines[0].split()[1])
+                hdrs = {}
+                for line in lines[1:]:
+                    k, v = line.split(':', 1)
+                    hdrs[k.strip().lower()] = v.strip()
+                n = int(hdrs.get('content-length', '0'))
+                while len(rest) < n:
+                    rest += s.recv(65536)
+                return status, hdrs, rest[:n]
+            finally:
+                s.close()
+        def ready():
+            try:
+                return tls_request('/t/' + token)[0] == 302
+            except (OSError, EOFError):
+                return False
+        self.wait(ready)
+        status, hdrs, _ = tls_request('/t/' + token)
+        self.assertEqual(status, 302)
+        self.assertIn('tr_direct=' + token, hdrs.get('set-cookie', ''))
+        self.assertIn('Secure', hdrs.get('set-cookie', ''))
+        status, _, _ = tls_request('/api/status', headers={'Cookie': 'tr_direct=' + token})
+        self.assertEqual(status, 200)
+        r = tls_request('/api/auth', 'POST', {'Origin': f'https://127.0.0.1:{q}'}, b'{"token":"' + token.encode() + b'"}')
+        self.assertEqual(r[0], 200)
+        self.assertIn('Secure', r[1].get('set-cookie', ''))
+        r = tls_request('/api/auth', 'POST', {'Origin': f'http://127.0.0.1:{q}'}, b'{"token":"' + token.encode() + b'"}')
+        self.assertEqual(r[0], 403)
+        self.assertEqual(self.request('/api/status', headers={'Cookie': 'tr_direct=' + token}, port=p)[0], 200)
+        self.direct(p, http=True, https=False)
+        def tls_closed():
+            try:
+                tls_request('/')
+                return False
+            except (OSError, EOFError):
+                return True
+        self.wait(tls_closed)
+
     def test_direct_custom_password_credential(self):
         p, token = self.enable()
         r = self.post('/api/direct', json.dumps({'enabled':True,'port':p,'password':'bad pass'}).encode())

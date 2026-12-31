@@ -313,8 +313,8 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
             replyError(res, "Direct connection required.", 403);
             return http::Server::HandlerResponse::Handled;
         }
-        const bool isHTTPS = false;
-        const std::string origin = "http://" + host;
+        const bool isHTTPS = r.tls;
+        const std::string origin = std::string(isHTTPS ? "https://" : "http://") + host;
         const std::string peer = directPeerIP(r);
 
         const bool isPasswordPath = r.path.starts_with("/p/");
@@ -469,7 +469,7 @@ void registerDirectAuth(http::Server& srv, HostState& state) {
             replyAuthError(res, "Incorrect passcode.", 401);
             return;
         }
-        res.set_header("Set-Cookie", makeDirectCookie(matchedToken, false));
+        res.set_header("Set-Cookie", makeDirectCookie(matchedToken, r.tls));
         auto okDoc = MutJsonDoc::object();
         okDoc.root().set("ok", true);
         reply(res, okDoc, 200);

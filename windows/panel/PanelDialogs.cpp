@@ -8,28 +8,79 @@ DialogState dialogs{};
 
 // --- Direct Port Popover ---
 
+namespace {
+int portDpx(int n, int dpi) {
+    return MulDiv(n, dpi * theme.textScale, 9600);
+}
+
+RECT portToggleRect(HWND w, int row) {
+    const int dpi = int(GetDpiForWindow(w));
+    const int y = row == 0 ? 42 : 78;
+    return RECT{portDpx(10, dpi), portDpx(y - 4, dpi), portDpx(52, dpi), portDpx(y + 22, dpi)};
+}
+
+void togglePortProtocol(HWND w, int row) {
+    if (row == 0) dialogs.portHttpOn = !dialogs.portHttpOn;
+    else dialogs.portHttpsOn = !dialogs.portHttpsOn;
+    dialogs.portHintText.clear();
+    dialogs.portHintError = false;
+    InvalidateRect(w, nullptr, FALSE);
+}
+} // namespace
+
 void applyPortFromPopover() {
     if (!dialogs.portWindow || dialogs.portApplying)
         return;
-    auto txt = getText(dialogs.portEdit);
-    wchar_t *end = nullptr;
-    auto portVal = std::wcstoul(txt.c_str(), &end, 10);
-    if (txt.empty() || *end != L'\0' || portVal < 1024 || portVal > 65535 || portVal == 7443 || portVal == 17581) {
+    auto parsePort = [](const std::wstring &txt, int &out) {
+        wchar_t *end = nullptr;
+        auto portVal = std::wcstoul(txt.c_str(), &end, 10);
+        if (txt.empty() || *end != L'\0' || portVal < 1024 || portVal > 65535 || portVal == 7443 ||
+            portVal == 17581) {
+            return false;
+        }
+        out = int(portVal);
+        return true;
+    };
+    int httpPort = model.directPort;
+    int httpsPort = model.directHttpsPort;
+    if (!parsePort(getText(dialogs.portEdit), httpPort) || !parsePort(getText(dialogs.portEditHttps), httpsPort)) {
         dialogs.portHintText = T(tv::i18n::Key::DirectInvalidPort);
         dialogs.portHintError = true;
         InvalidateRect(dialogs.portWindow, nullptr, FALSE);
         return;
     }
-    if (portVal == model.directPort) {
+    const bool httpOn = dialogs.portHttpOn;
+    const bool httpsOn = dialogs.portHttpsOn;
+    if (!httpOn && !httpsOn) {
+        dialogs.portHintText = T(tv::i18n::Key::DirectNeedOneProtocol);
+        dialogs.portHintError = true;
+        InvalidateRect(dialogs.portWindow, nullptr, FALSE);
+        return;
+    }
+    if (httpOn && httpsOn && httpPort == httpsPort) {
+        dialogs.portHintText = T(tv::i18n::Key::DirectPortsSame);
+        dialogs.portHintError = true;
+        InvalidateRect(dialogs.portWindow, nullptr, FALSE);
+        return;
+    }
+    if (httpPort == model.directPort && httpsPort == model.directHttpsPort && httpOn == model.directHttp &&
+        httpsOn == model.directHttps) {
         DestroyWindow(dialogs.portWindow);
         return;
     }
     dialogs.portApplying = true;
-    model.directPort = portVal;
+    model.directPort = httpPort;
+    model.directHttpsPort = httpsPort;
+    model.directHttp = httpOn;
+    model.directHttps = httpsOn;
     render();
     DestroyWindow(dialogs.portWindow);
     auto doc = tv::MutJsonDoc::object();
-    doc.root().set("port", int(portVal));
+    doc.root()
+        .set("http", httpOn)
+        .set("port", httpPort)
+        .set("https", httpsOn)
+        .set("httpsPort", httpsPort);
     sendDirectAction(doc.dump());
 }
 
@@ -101,17 +152,26 @@ void paintPortPopover(HWND w) {
         drawText(T(tv::i18n::Key::DirectPortPopoverTitle), theme.fmtSemiBold.Get(), pad, pxf(12.0f),
                  float(cw) - pad * 2.0f, pxf(18.0f), theme.ink);
 
-        // Rounded frame behind portEdit
-        fillRoundRect(pad, pxf(36.0f), pxf(122.0f), pxf(28.0f), pxf(7.0f), theme.bg, theme.line, 1.0f, 1.0f);
+        // Rounded frames behind the HTTP and HTTPS port edits
+        fillRoundRect(pxf(104.0f), pxf(38.0f), pxf(96.0f), pxf(26.0f), pxf(7.0f), theme.bg, theme.line, 1.0f, 1.0f);
+        fillRoundRect(pxf(104.0f), pxf(74.0f), pxf(96.0f), pxf(26.0f), pxf(7.0f), theme.bg, theme.line, 1.0f, 1.0f);
 
-        std::wstring hint = dialogs.portHintText.empty() ? T(tv::i18n::Key::DirectPortHint) : dialogs.portHintText;
+        drawText(L"HTTP", theme.fmtRegular.Get(), pxf(56.0f), pxf(38.0f), pxf(44.0f), pxf(26.0f), theme.ink);
+        drawToggleSwitch(pxf(14.0f), pxf(42.0f), pxf(34.0f), pxf(18.0f), dialogs.portHttpOn ? 1.0f : 0.0f,
+                         dialogs.portToggleHot == 1, true);
+        drawText(L"HTTPS", theme.fmtRegular.Get(), pxf(56.0f), pxf(74.0f), pxf(44.0f), pxf(26.0f), theme.ink);
+        drawToggleSwitch(pxf(14.0f), pxf(78.0f), pxf(34.0f), pxf(18.0f), dialogs.portHttpsOn ? 1.0f : 0.0f,
+                         dialogs.portToggleHot == 2, true);
+
+        const std::wstring hint = dialogs.portHintText.empty() ? T(tv::i18n::Key::DirectHttpsCondition)
+                                                               : dialogs.portHintText;
         if (theme.dwFactory && theme.fmtSmall) {
             ComPtr<IDWriteTextLayout> layout;
             if (SUCCEEDED(theme.dwFactory->CreateTextLayout(hint.c_str(), UINT32(hint.size()), theme.fmtSmall.Get(),
-                                                            float(cw) - pad * 2.0f, pxf(34.0f), &layout))) {
+                                                            float(cw) - pad * 2.0f, pxf(86.0f), &layout))) {
                 layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
                 auto br = makeBrush(dialogs.portHintError ? RGB(224, 68, 62) : theme.muted);
-                theme.d2dRT->DrawTextLayout(D2D1::Point2F(pad, pxf(72.0f)), layout.Get(), br.Get(),
+                theme.d2dRT->DrawTextLayout(D2D1::Point2F(pad, pxf(110.0f)), layout.Get(), br.Get(),
                                             D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         }
@@ -132,14 +192,16 @@ void layoutPortControls(HWND w, int s) {
                                  L"Consolas");
     if (nextMono) {
         if (dialogs.portEdit) SendMessageW(dialogs.portEdit, WM_SETFONT, (WPARAM)nextMono, TRUE);
+        if (dialogs.portEditHttps) SendMessageW(dialogs.portEditHttps, WM_SETFONT, (WPARAM)nextMono, TRUE);
         if (dialogs.portMonoFont) DeleteObject(dialogs.portMonoFont);
         dialogs.portMonoFont = nextMono;
     }
     auto mv = [&](HWND h, int x, int y, int cw, int ch) {
         if (h) MoveWindow(h, dpx(x), dpx(y), dpx(cw), dpx(ch), TRUE);
     };
-    mv(dialogs.portEdit, 21, 41, 108, 18);
-    mv(dialogs.portApplyBtn, 144, 36, 90, 28);
+    mv(dialogs.portEdit, 112, 42, 80, 18);
+    mv(dialogs.portEditHttps, 112, 78, 80, 18);
+    mv(dialogs.portApplyBtn, 216, 200, 90, 28);
     InvalidateRect(w, nullptr, TRUE);
 }
 } // namespace
@@ -149,9 +211,14 @@ LRESULT CALLBACK portProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_CREATE: {
         applyPopoverDwmStyle(w);
         auto curPort = std::to_wstring(model.directPort);
+        auto curHttpsPort = std::to_wstring(model.directHttpsPort);
         dialogs.portEdit = CreateWindowExW(0, L"EDIT", curPort.c_str(),
                                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL,
                                            0, 0, 1, 1, w, (HMENU)(INT_PTR)PortEdit, GetModuleHandleW(nullptr), nullptr);
+        dialogs.portEditHttps = CreateWindowExW(0, L"EDIT", curHttpsPort.c_str(),
+                                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL,
+                                                0, 0, 1, 1, w, (HMENU)(INT_PTR)PortEditHttps, GetModuleHandleW(nullptr),
+                                                nullptr);
         dialogs.portApplyBtn = CreateWindowExW(0, L"BUTTON", T(tv::i18n::Key::DirectApplyBtn).c_str(),
                                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 1, 1, w,
                                                (HMENU)(INT_PTR)PortApply, GetModuleHandleW(nullptr), nullptr);
@@ -171,6 +238,39 @@ LRESULT CALLBACK portProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         SetBkColor((HDC)a, theme.bg);
         SetTextColor((HDC)a, theme.ink);
         return (LRESULT)theme.surfaceBrush;
+    }
+    case WM_MOUSEMOVE: {
+        POINT pt{GET_X_LPARAM(b), GET_Y_LPARAM(b)};
+        int hot = 0;
+        RECT rh = portToggleRect(w, 0), rs = portToggleRect(w, 1);
+        if (PtInRect(&rh, pt)) hot = 1;
+        else if (PtInRect(&rs, pt)) hot = 2;
+        if (hot != dialogs.portToggleHot) {
+            dialogs.portToggleHot = hot;
+            InvalidateRect(w, nullptr, FALSE);
+        }
+        TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, w, 0};
+        TrackMouseEvent(&tme);
+        break;
+    }
+    case WM_MOUSELEAVE:
+        if (dialogs.portToggleHot) {
+            dialogs.portToggleHot = 0;
+            InvalidateRect(w, nullptr, FALSE);
+        }
+        return 0;
+    case WM_LBUTTONDOWN: {
+        POINT pt{GET_X_LPARAM(b), GET_Y_LPARAM(b)};
+        RECT rh = portToggleRect(w, 0), rs = portToggleRect(w, 1);
+        if (PtInRect(&rh, pt)) {
+            togglePortProtocol(w, 0);
+            return 0;
+        }
+        if (PtInRect(&rs, pt)) {
+            togglePortProtocol(w, 1);
+            return 0;
+        }
+        break;
     }
     case WM_ERASEBKGND:
         return 1;
@@ -195,8 +295,10 @@ LRESULT CALLBACK portProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_DESTROY:
         if (dialogs.portMonoFont) { DeleteObject(dialogs.portMonoFont); dialogs.portMonoFont = nullptr; }
         dialogs.portEdit = nullptr;
+        dialogs.portEditHttps = nullptr;
         dialogs.portApplyBtn = nullptr;
         dialogs.portWindow = nullptr;
+        dialogs.portToggleHot = 0;
         return 0;
     }
     return DefWindowProcW(w, msg, a, b);
@@ -210,10 +312,13 @@ void openPortPopover() {
     dialogs.portApplying = false;
     dialogs.portHintText.clear();
     dialogs.portHintError = false;
+    dialogs.portHttpOn = model.directHttp;
+    dialogs.portHttpsOn = model.directHttps;
+    dialogs.portToggleHot = 0;
     RECT pr = controlScreenRect(DirPortPill);
     MONITORINFO mi{sizeof mi};
     GetMonitorInfoW(MonitorFromWindow(mainWindow, MONITOR_DEFAULTTONEAREST), &mi);
-    int w = px(248), h = px(110);
+    int w = px(320), h = px(240);
     int x = std::clamp<int>(pr.left, mi.rcWork.left + 6, mi.rcWork.right - w - 6);
     int y = pr.bottom + px(6);
     if (y + h > mi.rcWork.bottom - 6)
