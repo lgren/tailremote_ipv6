@@ -130,15 +130,15 @@ bool buildSelfSignedPfx(const std::vector<std::string>& sanHosts, std::vector<BY
     altInfo.rgAltEntry = entries.data();
     CERT_EXTENSION extensions[1]{};
     CERT_EXTENSIONS extensionList{};
-    void* encodedAlt = nullptr;
-    DWORD encodedAltLen = 0;
+    std::vector<BYTE> encodedAlt(4096);
+    DWORD encodedAltLen = static_cast<DWORD>(encodedAlt.size());
     if (!entries.empty() &&
-        CryptEncodeObjectEx(X509_ASN_ENCODING, X509_ALTERNATE_NAME, &altInfo, CRYPT_ENCODE_ALLOC_FLAG, nullptr,
-                            &encodedAlt, &encodedAltLen)) {
+        CryptEncodeObjectEx(X509_ASN_ENCODING, X509_ALTERNATE_NAME, &altInfo, 0, nullptr, encodedAlt.data(),
+                            &encodedAltLen)) {
         extensions[0].pszObjId = const_cast<char*>(szOID_SUBJECT_ALT_NAME2);
         extensions[0].fCritical = FALSE;
         extensions[0].Value.cbData = encodedAltLen;
-        extensions[0].Value.pbData = static_cast<BYTE*>(encodedAlt);
+        extensions[0].Value.pbData = encodedAlt.data();
         extensionList.cExtension = 1;
         extensionList.rgExtension = extensions;
     }
@@ -191,7 +191,6 @@ bool buildSelfSignedPfx(const std::vector<std::string>& sanHosts, std::vector<BY
             CryptReleaseContext(del, 0);
         }
     }
-    if (encodedAlt) LocalFree(encodedAlt);
     return ok;
 }
 
@@ -202,10 +201,21 @@ struct TlsServer {
     bool credValid = false;
     HCERTSTORE store = nullptr;
     PCCERT_CONTEXT cert = nullptr;
+    std::wstring keyContainer;
+    std::wstring keyProvider;
+    DWORD keyProviderType = 0;
     ~TlsServer() {
         if (credValid) FreeCredentialsHandle(&cred);
         if (cert) CertFreeCertificateContext(cert);
         if (store) CertCloseStore(store, 0);
+        if (!keyContainer.empty()) {
+            HCRYPTPROV del = 0;
+            const wchar_t* provider = keyProvider.empty() ? MS_ENH_RSA_AES_PROV_W : keyProvider.c_str();
+            const DWORD providerType = keyProviderType ? keyProviderType : PROV_RSA_AES;
+            if (CryptAcquireContextW(&del, keyContainer.c_str(), provider, providerType, CRYPT_DELETEKEYSET) && del) {
+                CryptReleaseContext(del, 0);
+            }
+        }
     }
 };
 
@@ -213,7 +223,9 @@ namespace {
 
 bool importSelfSignedPfx(const std::vector<BYTE>& data, TlsServer& out) {
     CRYPT_DATA_BLOB blob{static_cast<DWORD>(data.size()), const_cast<BYTE*>(data.data())};
-    HCERTSTORE store = PFXImportCertStore(&blob, L"", PKCS12_NO_PERSIST_KEY);
+    // PKCS12_NO_PERSIST_KEY yields a key Schannel cannot use with AcquireCredentialsHandle
+    // (SEC_E_NO_CREDENTIALS), so import into a temporary key container and delete it on teardown.
+    HCERTSTORE store = PFXImportCertStore(&blob, L"", 0);
     if (!store) return false;
     PCCERT_CONTEXT cert = CertEnumCertificatesInStore(store, nullptr);
     if (!cert) {
@@ -238,6 +250,17 @@ bool importSelfSignedPfx(const std::vector<BYTE>& data, TlsServer& out) {
     out.credValid = true;
     out.store = store;
     out.cert = cert;
+    DWORD infoSize = 0;
+    (void)CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &infoSize);
+    if (infoSize >= sizeof(CRYPT_KEY_PROV_INFO)) {
+        std::vector<BYTE> buffer(infoSize);
+        if (CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, buffer.data(), &infoSize)) {
+            const auto* info = reinterpret_cast<const CRYPT_KEY_PROV_INFO*>(buffer.data());
+            if (info->pwszContainerName) out.keyContainer = info->pwszContainerName;
+            if (info->pwszProvName) out.keyProvider = info->pwszProvName;
+            out.keyProviderType = info->dwProvType;
+        }
+    }
     return true;
 }
 
